@@ -1,0 +1,86 @@
+/* Runs the real page against the real .gs files, with stand-ins for Google. Needs Playwright:
+ *   npm install playwright && npx playwright install chromium && node tests/SiteTest.cjs [folder for screenshots] */
+const fs=require('fs'),vm=require('vm'),path=require('path'),crypto=require('crypto'),assert=require('assert');
+const {chromium}=require('playwright');
+process.chdir(path.join(__dirname,'..'));const shots=process.argv[2];
+const EXEC=/SCRIPT_URL = '([^']+)'/.exec(fs.readFileSync('js/config.js','utf8'))[1],SITE='https://borrow.splitrockoutdoors.ca/';
+const cache={},mail=[],props={OAUTH_CLIENT_ID:'c',OAUTH_CLIENT_SECRET:'s',WEB_APP_URL:EXEC,ADMIN_EMAIL:'owner@example.com'};let who='owner';
+const html=t=>({t,setTitle(){return this},addMetaTag(){return this}});
+const ctx=vm.createContext({console:{...console,error(){}},Date,Logger:console,
+ Utilities:{formatDate:d=>new Date(d).toISOString().slice(0,10),parseDate:s=>new Date(s),getUuid:()=>crypto.randomUUID(),DigestAlgorithm:{},computeDigest:(a,v)=>crypto.createHash('sha256').update(v).digest(),base64EncodeWebSafe:b=>Buffer.from(b).toString('base64url')},
+ CacheService:{getScriptCache:()=>({get:k=>cache[k]??null,put:(k,v)=>{cache[k]=v},remove:k=>{delete cache[k]}})},
+ PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]??null,setProperty:(k,v)=>{props[k]=v}})},
+ LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},MailApp:{sendEmail:(...a)=>mail.push(a)},
+ UrlFetchApp:{fetch:u=>({getResponseCode:()=>200,getContentText:()=>JSON.stringify(u.includes('token')?{access_token:'t'}:{sub:who,email:who+'@example.com',email_verified:true,name:who})})},
+ HtmlService:{createHtmlOutput:html,createTemplateFromFile:()=>({evaluate:()=>html('OLD APP')})},
+ ContentService:{MimeType:{},createTextOutput:t=>({t,setMimeType(){return this}})}});
+for(const f of fs.readdirSync('apps-script').filter(f=>f.endsWith('.gs')))vm.runInContext(fs.readFileSync('apps-script/'+f,'utf8'),ctx,{filename:f});
+vm.runInContext(`var memory={};all_=n=>(memory[n]||[]).map(x=>({...x}));write_=(n,o)=>{const a=memory[n]||(memory[n]=[]),k=SCHEMA[n][0],i=a.findIndex(x=>x[k]===o[k]);if(i<0)a.push({...o});else a[i]={...o};return o};
+memory.Settings=[{key:'schemaVersion',value:SCHEMA_VERSION}];memory.Categories=CATEGORY_DEFAULTS.map(x=>({...x}));memory['Agreement History']=[{version:'1.0',text:AGREEMENT_1}];
+memory.Members=[{id:'O',googleSub:'owner',email:'owner@example.com',name:'Olive Owner',phone:'555-0100',city:'Hamilton',role:'Admin',status:'Active',agreementVersion:'1.0'},{id:'G',googleSub:'guest',email:'guest@example.com',name:'Gus Guest',phone:'555-0101',city:'Guelph',role:'Guest',status:'Active',agreementVersion:'1.0'}];
+memory['Handover Centres']=[{id:'H',memberId:'O',centre:'Hamilton'}];
+memory.Inventory=[{id:'T',ownerId:'O',manufacturer:'Acme',product:'Tent <b>',category:'Shelters',size:'3P',description:'Roomy',condition:'Good',status:'Available',access:'All',archived:false,quantity:2,maintenanceQuantity:0,photoId:'p1'},{id:'S',ownerId:'O',manufacturer:'Acme',product:'Secret stove',category:'Tools',condition:'Good',status:'Available',access:'Private',archived:false,quantity:1}];
+securePhoto_=(m,id,slot)=>'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';`,ctx);
+const post=(call,...args)=>JSON.parse(ctx.doPost({postData:{contents:JSON.stringify({call,args})}}).t);
+const get=p=>ctx.doGet({parameter:p}).t;
+// ---- server rules
+for(const c of ['snapshot','action','photo','analytics','loginState','getMapsPickerConfig','beginDrivePicker'])assert(!post(c,'x'.repeat(64)).ok,c+' needs a session');
+for(const c of ['setupLibrary_','prop_','constructor','toString','__proto__','doGet','loginPopupStatus','member_'])assert.equal(post(c).error,'Unknown request.',c);
+{const a=post('beginSiteLogin','').result,state=new URL(a.url).searchParams.get('state'),b=post('beginSiteLogin','').result;
+ const page=get({code:'x',state}),code=/#login=([a-f0-9]{64})/.exec(page)[1];
+ assert(!post('finishSiteLogin',code,b.key).ok,'another browser cannot finish the sign-in');assert(!post('finishSiteLogin',code,a.key).ok,'a code works once');
+ assert(get({code:'x',state}).includes("didn&#39;t work"),'state works once');assert(get({error:'access_denied',state:new URL(b.url).searchParams.get('state')}).includes('Go back'));}
+assert.equal(get({}),'OLD APP');assert.equal(vm.runInContext('siteUrl_()',ctx),EXEC);
+props.USE_NEW_SITE='yes';const inv='a'.repeat(64);assert(get({invite:inv}).includes(SITE+'?invite='+inv));assert(get({invite:'"><script>'}).includes('href="'+SITE+'"'));assert(get({policy:'maps'})!==undefined);
+vm.runInContext("invite_(memory.Members[0],'new@example.com','Guest')",ctx);assert(mail.pop()[2].includes(SITE+'?invite='));delete props.USE_NEW_SITE;
+console.log('PASS: only listed calls, sessions required, sign-in codes work once and only in the browser that asked, old address and emails switch together.');
+// ---- the page
+(async()=>{
+ const type={html:'text/html',js:'application/javascript',css:'text/css',png:'image/png',webmanifest:'application/manifest+json'};
+ const srv=require('http').createServer((q,r)=>{let f=new URL(q.url,'http://x').pathname.slice(1)||'index.html';if(!fs.existsSync(f)){r.writeHead(404);return r.end();}r.writeHead(200,{'content-type':type[f.split('.').pop()]||'text/plain'});r.end(fs.readFileSync(f));}).listen(0);
+ const port=srv.address().port,base='http://localhost:'+port+'/';let down=false,calls=[];
+ const browser=await chromium.launch({args:['--no-sandbox']});
+ const make=async o=>{const c=await browser.newContext(o);
+  await c.route(u=>!u.href.startsWith(base),async r=>{const u=new URL(r.request().url());
+   if(u.href.startsWith(EXEC)){if(down)return r.abort();if(r.request().method()==='POST'){calls.push(JSON.parse(r.request().postData()).call);return r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:ctx.doPost({postData:{contents:r.request().postData()}}).t});}return r.fulfill({contentType:'text/html; charset=utf-8',body:get(Object.fromEntries(u.searchParams)).replaceAll(SITE,base)});}
+   if(u.host==='accounts.google.com')return r.fulfill({contentType:'text/html',body:'<a id=ok href="'+EXEC+'?code=x&state='+u.searchParams.get('state')+'">ok</a>'});
+   return r.abort();});return c;};
+ const watch=p=>p.on('pageerror',e=>{console.error('PAGE ERROR',e);process.exitCode=1;});
+ try{
+ // phone, same page
+ const phone=await make({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605 Version/18.0 Mobile Safari/604'});
+ const p=await phone.newPage();watch(p);await p.goto(base);
+ await p.getByText('Sign in with Google').waitFor();if(shots)await p.screenshot({path:shots+'/signin.png'});
+ await p.getByText('Install the app').click();await p.getByText('Add to Home Screen').waitFor();if(shots)await p.waitForTimeout(400),await p.screenshot({path:shots+'/install.png'});
+ await p.locator('#dClose').click();
+ await p.getByText('Sign in with Google').click();await p.locator('#ok').click();await p.getByText('Continue',{exact:true}).waitFor();if(shots)await p.screenshot({path:shots+'/continue.png'});await p.getByText('Continue',{exact:true}).click();
+ await p.getByRole('heading',{name:'Dashboard'}).waitFor();assert(!p.url().includes('login='),'code is gone from the address');
+ if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/dashboard.png'});
+ assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll');
+ await p.locator('.mobile-nav').getByText('Gear').click();await p.getByText('Tent <b>').first().waitFor();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();if(shots)await p.screenshot({path:shots+'/catalogue.png'});
+ // reload stays signed in, then offline
+ await p.reload();await p.getByRole('heading',{name:'Dashboard'}).waitFor();
+ await p.evaluate(()=>navigator.serviceWorker.ready);await p.waitForTimeout(500);
+ srv.close();srv.closeAllConnections();down=true;await phone.setOffline(true);await p.reload();
+ await p.getByText("You're offline.",{exact:false}).first().waitFor();if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/offline.png'});
+ await p.locator('.mobile-nav').getByText('Gear').click();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();
+ await p.evaluate(()=>perform('profile',{}));assert((await p.locator('#toast').textContent()).includes("You're offline"));
+ srv.listen(port);down=false;await phone.setOffline(false);await p.getByText("Saved copy from",{exact:false}).waitFor({state:'detached'});
+ // sign out wipes the device
+ await p.evaluate(()=>document.querySelector('[data-act=logout]').click());await p.getByText('Sign in with Google').waitFor();
+ assert.deepEqual(await p.evaluate(async()=>[localStorage.getItem('sro-gear:session'),localStorage.getItem('sro-gear:copy'),await caches.has('gear-photos')]),[null,null,false]);
+ console.log('PASS: phone sign-in, install steps, photos, stays signed in, opens offline with the saved copy, blocks changes offline, recovers, and sign-out clears the device.');
+ // computer, small window, guest account; board in a second tab
+ who='guest';const desk=await make({viewport:{width:1280,height:800}}),d=await desk.newPage();watch(d);await d.goto(base+'?feedback=0');
+ const [w]=await Promise.all([desk.waitForEvent('page'),d.getByText('Sign in with Google').click()]);await w.locator('#ok').click();await w.getByText('Continue',{exact:true}).click();
+ await d.getByRole('heading',{name:'Dashboard'}).waitFor();await d.waitForTimeout(500);assert(w.isClosed(),'the sign-in window closes itself');
+ if(shots)await d.screenshot({path:shots+'/desktop.png'});
+ assert(!(await d.content()).includes('Secret stove'),'guest cannot see private gear');
+ const bugs=await desk.newPage();watch(bugs);await bugs.goto(base+'?feedback=1');await bugs.getByText('restricted to active core members',{exact:false}).waitFor();
+ // expired session goes back to sign-in with a message
+ for(const k in cache)delete cache[k];await d.reload();await d.getByText('Sign-in expired').first().waitFor();await d.getByText('Sign in with Google').waitFor();
+ // Chrome-style install offer
+ await d.evaluate(()=>{const e=new Event('beforeinstallprompt');e.prompt=async()=>{window.asked=1};dispatchEvent(e);});await d.getByText('Install the app').click();assert.equal(await d.evaluate(()=>window.asked),1);
+ console.log('PASS: computer sign-in window closes itself, guests see no private gear or board, second tab is already signed in, expired sessions ask again, browser install offer.');
+ }finally{await browser.close();srv.close();srv.closeAllConnections();}
+})().catch(e=>{console.error(e);process.exit(1)});

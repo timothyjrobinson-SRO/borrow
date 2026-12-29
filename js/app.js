@@ -1,0 +1,683 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ST={'Available':'#10b981','Checked out':'#3b82f6','Return pending':'#f59e0b','Maintenance':'#f97316','Unavailable':'#64748b','Pending':'#f59e0b','Approved':'#8b5cf6','Returned':'#15803d','Declined':'#64748b','Cancelled':'#64748b','Active':'#15803d','Suspended':'#c62828','Banned':'#c62828'};
+const phases=['Available','Checked out','Return pending','Maintenance','Unavailable'],conditions=['New','Excellent','Good','Fair','Poor','Requires repair'];
+let session='',data=null,view='Dashboard',basket=new Set(),basketQuantities=new Map(),pics=new Map(),busy=false,back=null,drawerAction=null,month=new Date(),filter=blankFilters(),viewFilters={},requestDates={start:'',end:''},photoDraft=null,photoGeneration=0;
+function blankFilters(){return {q:'',category:'',owner:'',size:'',condition:'',centre:'',access:'',start:'',end:''};}
+function switchView(next){viewFilters[view]={...filter};view=next;filter={...(viewFilters[next]||blankFilters())};}
+// rpc() lives in connection.js: it calls the functions in apps-script/.
+const err=e=>e?.message||String(e);
+const isCore=()=>['Core','Admin'].includes(data?.me.role)&&data?.me.status==='Active';
+const admin=()=>isCore()&&data.me.role==='Admin';
+const agreementAccepted=()=>String(data?.me.agreementVersion)===String(data?.settings.agreementVersion);
+const eligible=()=>data?.me.status==='Active'&&agreementAccepted();
+const status=s=>'<span class="statusline"><span class="dot" style="background:'+ (ST[s]||'#a1a1b0')+'"></span>'+esc(s)+'</span>';
+const btn=(label,action,id='',cls='')=>'<button class="btn '+cls+'" type="button" data-act="'+esc(action)+'" data-id="'+esc(id)+'">'+esc(label)+'</button>';
+const field=(label,name,value='',type='text',req=false)=>'<label class="f"><span>'+esc(label)+'</span><input name="'+esc(name)+'" type="'+type+'" value="'+esc(value)+'" '+(req?'required':'')+'></label>';
+const numberField=(label,name,value,min=1,max=10000,req=true)=>field(label,name,value,'number',req).replace('type="number"','type="number" min="'+esc(min)+'" max="'+esc(max)+'" step="1"');
+const area=(label,name,value='',req=false)=>'<label class="f wide"><span>'+esc(label)+'</span><textarea name="'+esc(name)+'" '+(req?'required':'')+'>'+esc(value)+'</textarea></label>';
+const select=(label,name,opts,value='',req=false)=>'<label class="f"><span>'+esc(label)+'</span><select name="'+esc(name)+'" '+(req?'required':'')+'>'+opts.map(o=>{const a=typeof o==='string'?{label:o,value:o}:o;return '<option value="'+esc(a.value)+'" '+(String(a.value)===String(value)?'selected':'')+'>'+esc(a.label)+'</option>'}).join('')+'</select></label>';
+const check=(label,name,on=false)=>'<label class="row"><input type="checkbox" name="'+esc(name)+'" '+(on?'checked':'')+'>'+esc(label)+'</label>';
+const slots=g=>g?.photoSlots||(g?.photo?[0]:[]);
+const photo=(g,slot=0)=>slots(g).includes(slot)?'<img class="gear-photo" data-photo="'+esc(g.id)+'" data-slot="'+slot+'" alt="'+esc(g.product)+'">':'<div class="gear-photo placeholder">No photo</div>';
+function gallery(g){const list=slots(g);return list.length?'<div class="photo-gallery" tabindex="0" aria-label="Equipment photos (swipe or scroll)">'+list.map(i=>'<figure>'+photo(g,i)+'<figcaption class="caption">Photo '+(list.indexOf(i)+1)+' of '+list.length+'</figcaption></figure>').join('')+'</div>':photo(g);}
+
+const pill=g=>{const c=data.categories.find(x=>x.name===g.category);return '<span class="pill" '+(c&&[c.textColour,c.backgroundColour,c.borderColour].every(x=>/^#[a-fA-F0-9]{6}$/.test(x))?'style="color:'+c.textColour+';background:'+c.backgroundColour+';border-color:'+c.borderColour+'"':'')+'>'+esc(g.category)+'</span>';};
+function toast(msg,bad=false){const t=$('toast');t.textContent=msg;t.className='on'+(bad?' err':'');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.className='',bad?6000:2600);}
+function loading(on){busy=on;$('loading').hidden=!on;const dl=$('drawerLoading');if(dl)dl.hidden=!on||!$('drawer').classList.contains('on');document.querySelectorAll('button,input,select,textarea').forEach(x=>{if(on){if(!x.disabled){x.disabled=true;x.dataset.busyDisabled='1';}}else if(x.dataset.busyDisabled){x.disabled=false;delete x.dataset.busyDisabled;}});}
+async function refresh(){data=await rpc('snapshot',session);savedAt=0;savedCopy.set(data);pics.clear();render();}
+async function perform(name,p,msg='Saved',next=''){
+ if(busy)return;loading(true);
+ try{await rpc('action',session,name,p);await refresh();loading(false);
+  const updated=['reservation','transfer'].includes(name)?res(p.id):null;
+  if(updated){if(name==='reservation'&&p.action==='Approve')arrange(updated,'pickup',true);else if(name==='reservation'&&p.action==='Approve extension')arrange(updated,'return',true);else if(name==='reservation'&&p.action==='Arrange'&&next==='return'&&updated.status==='Approved'&&updated.pickupAt&&!updated.returnAt)arrange(updated,'return',true);else reservationDetail(updated);}
+  else closeDrawer();if(name==='saveGear')pics.clear();toast(msg);
+ }catch(e){toast(err(e),true);}finally{loading(false);}
+}
+function openDrawer(title,html,handler){finishPickerPopup(pickerPopup);photoGeneration++;photoDraft=null;back=document.activeElement;$('dTitle').textContent=title;$('dBody').innerHTML=html;$('dFoot').innerHTML=handler?'<button class="btn primary" type="submit" form="drawerForm">Save</button><button class="btn ghost" type="button" data-act="close">Cancel</button>':'<button class="btn" data-act="close">Close</button>';$('drawer').classList.add('on');$('scrim').classList.add('on');drawerAction=handler||null;if(handler){$('drawerForm').onsubmit=e=>{e.preventDefault();if(busy)return;handler(values(e.target));};}const f=$('drawer').querySelector('input,select,textarea,button');f?.focus();loadPhotos();}
+function closeDrawer(){if(busy)return;finishPickerPopup(pickerPopup);photoGeneration++;photoDraft=null;$('drawer').classList.remove('on');$('scrim').classList.remove('on');drawerAction=null;back?.focus();}
+function values(form){const p=Object.fromEntries(new FormData(form));form.querySelectorAll('input[type=checkbox]').forEach(x=>p[x.name]=x.checked);return p;}
+function form(title,fields,cb,extra=''){openDrawer(title,'<form id="drawerForm" class="fieldgroup"><div class="grid">'+fields+'</div>'+extra+'</form>',cb);}
+function eq(id){return data?.gear.find(g=>g.id===id);}
+function res(id){return data?.reservations.find(r=>r.id===id);}
+function own(g){return isCore()&&g.ownerId===data.me.id;}
+function loadPhotos(){document.querySelectorAll('img[data-photo]').forEach(async img=>{const id=img.dataset.photo,slot=Number(img.dataset.slot||0),key=id+'|'+slot;if(pics.has(key)){img.src=pics.get(key);return;}try{const p=await gearPhoto(id,slot);if(p&&img.isConnected){pics.set(key,p);img.src=p;}else if(img.isConnected){img.outerHTML='<div class="gear-photo placeholder">No photo</div>';}}catch(e){if(img.isConnected)img.outerHTML='<div class="gear-photo placeholder">Photo unavailable</div>';}});}
+/* ---------- sign-in ----------
+ * 1. beginSiteLogin gives a Google address. This browser keeps a secret key (loginKeep).
+ * 2. Google sends the person to the script, which shows a Continue button back to this page with a one-time #login= code.
+ * 3. This page swaps the code plus its own key for a session. Neither works without the other, so a sign-in link that
+ *    someone else sends can't give them your account.
+ * On computers steps 2 and 3 happen in a small window, which tells this one when it's done and closes itself.
+ */
+let loginAttempt=0,loginPopup=null;
+const loginKeep={get(){try{const v=JSON.parse(store.get('login')||'null');return v&&v.until>Date.now()?v:null;}catch(_){return null;}},set(v){store.set('login',JSON.stringify({...v,until:Date.now()+600000}));},clear(){store.remove('login');}};
+function login(message=''){
+ const attempt=++loginAttempt;session='';$('app').hidden=false;$('loading').hidden=true;$('topActions').innerHTML='';
+ $('app').innerHTML='<section class="panel profile"><h2>Sign in</h2><p>Access is restricted to invited SRO Gear Lending Library members.</p>'+(message?'<p class="note" role="alert">'+esc(message)+'</p>':'')+'<div id="loginReady" aria-live="polite"></div></section>'+installRow();
+ prepareLogin(attempt);
+}
+async function prepareLogin(attempt){
+ const holder=$('loginReady');if(!holder||attempt!==loginAttempt)return;
+ pickerProgress(holder,'Preparing Google sign-in…');
+ try{
+  const a=await rpc('beginSiteLogin',INITIAL.invite);
+  if(attempt!==loginAttempt||!holder.isConnected)return;
+  holder.innerHTML='';const link=document.createElement('a');link.className='btn primary';link.href=a.url;link.textContent='Sign in with Google';holder.appendChild(link);
+  const expiry=setTimeout(()=>{if(attempt===loginAttempt&&holder.isConnected)prepareLogin(attempt);},480000);
+  link.onclick=e=>{
+   clearTimeout(expiry);loginKeep.set({key:a.key});
+   // Phones and the installed app sign in on the same page. A blocked pop-up falls back to that too.
+   if(matchMedia('(max-width:760px)').matches||/iPhone|iPad|Android/i.test(navigator.userAgent)||isInstalled())return;
+   let w=null;try{w=window.open(a.url,'sro-login','popup=yes,width=520,height=680,resizable=yes,scrollbars=yes');}catch(_){}
+   if(!w)return;
+   e.preventDefault();loginPopup=w;loginKeep.set({key:a.key,popup:true});
+   pickerProgress(holder,'Complete Google sign-in in the other window.');
+   const cancel=document.createElement('button');cancel.className='btn';cancel.textContent='Cancel or try again';holder.appendChild(cancel);
+   cancel.onclick=()=>{try{loginPopup?.close();}catch(_){}loginPopup=null;loginKeep.clear();login();};
+  };
+ }catch(e){if(attempt===loginAttempt&&holder.isConnected){holder.textContent=err(e)+' ';const retry=document.createElement('button');retry.className='btn';retry.textContent='Retry';retry.onclick=()=>prepareLogin(attempt);holder.appendChild(retry);}}
+}
+/** Back from Google: swap the one-time code for a session. Returns true if this is the small sign-in window. */
+async function finishLogin(){
+ const code=INITIAL.login;if(!code)return false;INITIAL.login='';
+ const keep=loginKeep.get();
+ if(!keep)throw Error('Please start sign-in again from this page.');
+ const r=await rpc('finishSiteLogin',code,keep.key);loginKeep.clear();
+ session=r.session;INITIAL.invite=r.invite||'';store.set('session',session);
+ return !!keep.popup;
+}
+// Another tab or the sign-in window finished signing in, or signed out.
+window.addEventListener('storage',e=>{
+ if(e.key!==STORE+'session')return;
+ if(e.newValue&&!session){loginAttempt++;session=e.newValue;try{loginPopup?.close();}catch(_){}loginPopup=null;$('loading').hidden=false;$('app').hidden=true;boot(true);}
+ else if(!e.newValue&&session){data=null;location.reload();}
+});
+async function enterLibrary(){const l=await rpc('loginState',session);if(!l.registered){register(l);return;}await refresh();$('app').hidden=false;$('loading').hidden=true;}
+/** Shows the copy saved on this device, for looking things up without a connection. */
+function openSavedCopy(){
+ const c=savedCopy.get();if(!c)return false;
+ data=c.data;savedAt=c.at;$('loading').hidden=true;render();return true;
+}
+async function boot(again=false){
+ try{
+  if(!again){
+   if(INITIAL.feedback===true)sessionStorage.setItem('sro-feedback-route','1');else if(INITIAL.feedback===false)sessionStorage.removeItem('sro-feedback-route');
+   if(await finishLogin()){$('loading').hidden=true;$('app').hidden=false;$('app').innerHTML='<section class="panel profile"><h2>You\'re signed in</h2><p>You can close this window and go back to the Gear Lending Library.</p></section>';window.close();return;}
+   session=store.get('session');
+  }
+  if(!session){if(!navigator.onLine&&openSavedCopy())return;login();return;}
+  await enterLibrary();
+ }catch(e){
+  if(e.offline&&openSavedCopy())return;
+  if(!e.offline){session='';store.remove('session');}
+  login(err(e));
+ }
+}
+// Back online while looking at the saved copy: load the real thing, unless something is open.
+window.addEventListener('online',()=>{if(savedAt&&!$('drawer').classList.contains('on')&&!document.querySelector('dialog[open]'))boot(true);});
+function register(l){$('loading').hidden=true;$('app').hidden=false;$('app').innerHTML='<section class="panel profile"><h2>'+ (l.bootstrap?'Administrator registration':'Member registration')+'</h2><p>'+esc(l.identity.email)+'</p><form id="register" class="fieldgroup">'+field('First and last name','name',l.identity.name,'text',true)+field('Phone','phone','','tel',true)+field('Home city or region','city','','text',true)+(l.bootstrap?field('Initial administrator setup code','setupCode','','password',true):field('Invitation code','invite',INITIAL.invite,'text',true))+'<div class="agreement">'+esc(l.agreement.text)+'</div>'+check('I accept the borrowing agreement','accept')+'<button class="btn primary" type="submit">Activate membership</button></form></section>';$('register').onsubmit=async e=>{e.preventDefault();const registration=values(e.target);loading(true);try{await rpc('register',session,{...registration,version:l.agreement.version});await refresh();toast('Membership activated');}catch(e){toast(err(e),true);}finally{loading(false);}};}
+function tabs(){return ['Dashboard','Catalogue',...(isCore()?['Kanban','Calendar','My equipment','Incoming requests']:[]),'Basket','My reservations',...(isCore()?['Members']:[]),'Community impact',...(isCore()?['Analytics']:[]),'My profile',...(admin()?['Settings']:[])];}
+function mobileNav(){return '<nav class="mobile-nav" aria-label="Quick navigation">'+['Dashboard','Catalogue','Basket','My reservations','Community impact'].map((t,i)=>'<button class="mobile-tab '+(view===t?'active':'')+'" data-act="tab" data-id="'+esc(t)+'" '+(view===t?'aria-current="page"':'')+'>'+['Home','Gear','Basket','Loans','Community'][i]+(t==='Basket'&&basket.size?' ('+basket.size+')':'')+'</button>').join('')+'</nav>';}
+function render(){if(typeof fbMount==='function'&&fbMount())return;if(!tabs().includes(view))view='Dashboard';$('app').hidden=false;$('topActions').innerHTML='<span class="muted">'+esc(data.me.name)+'</span>'+ (typeof fbMenu==='function'?fbMenu():'')+btn('Sign out','logout');$('app').innerHTML='<div class="sectabs" role="tablist" aria-label="Views">'+tabs().map(t=>'<button role="tab" aria-selected="'+(view===t)+'" class="'+(view===t?'active':'')+'" data-act="tab" data-id="'+esc(t)+'">'+esc(t)+(t==='Basket'?' ('+basket.size+')':'')+'</button>').join('')+'</div>'+mobileNav()+(savedAt?'<div class="note" role="status">You\'re offline. You can look things up, but not make changes. Saved copy from '+esc(new Date(savedAt).toLocaleString('en-CA',{dateStyle:'medium',timeStyle:'short'}))+' '+btn('Try again','reconnect')+'</div>':'')+(eligible()?'':'<div class="note">'+esc(data.me.status==='Active'?'Accept the current borrowing agreement before requesting equipment.':'Borrowing privileges: '+data.me.status)+ ' '+btn('View agreement','agreement')+'</div>')+'<section id="content"></section>';content();}
+function content(){const c=$('content');if(!c)return;let html='';switch(view){case'Dashboard':html=dashboard();break;case'Catalogue':case'Kanban':case'My equipment':html=gearView();break;case'Calendar':html=masterCalendar();break;case'Basket':html=basketView();break;case'My reservations':html=reservationList(data.reservations.filter(r=>r.borrowerId===data.me.id||r.transferOutgoingName&&r.transferFrom),'My reservations and loans');break;case'Incoming requests':html=reservationList(data.reservations.filter(r=>r.gearOwner===data.me.id),'Incoming requests and loans');break;case'Members':html=membersView();break;case'My profile':html=profileView();break;case'Settings':html=settingsView();break;case'Community impact':case'Analytics':html=reportScreen();break;}c.innerHTML=html;loadPhotos();if(['Analytics','Community impact'].includes(view))fetchReport();}
+function dashboard(){
+ const mine=data.reservations.filter(r=>r.borrowerId===data.me.id||r.gearOwner===data.me.id),owner=r=>r.gearOwner===data.me.id&&isCore(),active=r=>['Checked out','Return pending'].includes(r.status),soon=addDate(data.today,7);
+ const attention=mine.filter(r=>owner(r)&&(r.status==='Pending'||r.extensionStatus==='Pending'&&reservationActive(r)||r.status==='Return pending'||r.transferReleased&&r.transferReceived&&r.status==='Approved')).map(r=>({r,label:r.status==='Pending'?'Review request':r.extensionStatus==='Pending'?'Review extension':r.status==='Return pending'?'Confirm return':'Review transfer'}));
+ const borrowerTasks=mine.filter(r=>r.borrowerId===data.me.id&&active(r)&&!r.borrowerAcknowledged).map(r=>({r,label:'Acknowledge receipt'}));attention.push(...borrowerTasks);
+ const arrangements=mine.filter(r=>owner(r)&&reservationActive(r)&&((r.status==='Approved'&&!r.pickupAt&&!r.transferFrom)||!r.returnAt)).map(r=>({r,label:r.status==='Approved'&&!r.pickupAt&&!r.transferFrom?'Arrange pickup':'Arrange return',kind:r.status==='Approved'&&!r.pickupAt&&!r.transferFrom?'pickup':'return'}));
+ const pickups=mine.filter(r=>r.status==='Approved'&&(r.pickupAt||r.transferAt)&&r.start<=soon).map(r=>({r,label:'View pickup'}));
+ const returns=mine.filter(r=>active(r)&&r.end>=data.today&&r.end<=soon&&(!r.returnAt||Date.parse(r.returnAt)>=Date.now())).map(r=>({r,label:'View return'}));
+ const overdue=mine.filter(r=>active(r)&&(r.end<data.today||r.returnAt&&Date.parse(r.returnAt)<Date.now())).map(r=>({r,label:'Review overdue loan'}));
+ const votes=(data.nominations||[]).filter(n=>n.status==='Pending'&&!(data.votes||[]).some(v=>v.nominationId===n.id&&v.voterId===data.me.id));
+ function group(title,items){return '<h3 class="section-title">'+title+'</h3><div class="list">'+(items.map(({r,label,kind})=>'<div class="panel task-row"><div><strong>'+esc(r.gearName)+' · '+itemQty(r)+' ×</strong><p class="caption">'+esc(owner(r)?r.borrowerName:r.ownerName)+' · <span class="mono">'+esc(r.start)+' – '+esc(r.end)+'</span></p></div>'+btn(label,kind?'arrangeKind':'reservation',kind?r.id+'|'+kind:r.id)+'</div>').join('')||'<p class="empty">Nothing to do here.</p>')+'</div>';}
+ const stats=[['Items in library',data.gear.length,'Catalogue'],['My reservations',mine.filter(r=>r.borrowerId===data.me.id&&(reservationActive(r)||r.status==='Pending')).length,'My reservations'],...(isCore()?[['Incoming requests',mine.filter(r=>owner(r)&&(r.status==='Pending'||reservationActive(r)&&r.extensionStatus==='Pending')).length,'Incoming requests'],['Nominations awaiting vote',votes.length,'Members']]:[])];
+ return '<h2 class="page-title">Dashboard</h2>'+installRow()+'<div class="stats">'+stats.map(t=>'<button class="stat" data-act="tab" data-id="'+t[2]+'"><span class="n">'+t[1]+'</span><span class="l">'+t[0]+'</span></button>').join('')+'</div>'+group('Needs your attention',attention)+(votes.length?'<div class="panel"><strong>Guest nominations awaiting your vote</strong><div class="row">'+votes.map(n=>btn(n.name,'nomination',n.id)).join('')+'</div></div>':'')+group('Arrangements required',arrangements)+group('Upcoming pickups',pickups)+group('Upcoming returns',returns)+group('Overdue',overdue);
+}
+function dayNumber(d){return Date.parse(d+'T00:00:00Z')/86400000;}
+function addDate(d,n){return new Date((dayNumber(d)+n)*86400000).toISOString().slice(0,10);}
+function torontoDate(v){return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(v)).filter(x=>['year','month','day'].includes(x.type)).reduce((o,x)=>(o[x.type]=x.value,o),{});}
+function returnDate(v){const p=torontoDate(v);return p.year+'-'+p.month+'-'+p.day;}
+function itemQty(x){return Number(x?.quantity||1);}
+function usableQty(g){return g.lendableQuantity!==undefined?Number(g.lendableQuantity):(['Unavailable','Maintenance'].includes(g.status)?0:itemQty(g)-Number(g.maintenanceQuantity||0));}
+function dateCounts(g,d){
+ const total=itemQty(g),usable=usableQty(g);
+ const reserved=data.calendar.filter(r=>r.gearId===g.id&&r.start<=d&&(d<=r.end||r.overdue)).reduce((n,r)=>n+itemQty(r),0);
+ const blocked=data.blocks.filter(r=>r.gearId===g.id&&r.start<=d&&d<=r.end).reduce((n,r)=>n+itemQty(r),0);
+ return {total,usable,reserved,blocked,free:Math.max(0,usable-reserved-blocked)};
+}
+function cooldownConflict(g,a,b){
+ const cd=Number(data.settings.cooldownDays);
+ return !own(g)&&data.reservations.some(r=>r.gearId===g.id&&r.borrowerId===data.me.id&&['Approved','Checked out','Return pending','Returned'].includes(r.status)&&
+ (['Checked out','Return pending'].includes(r.status)&&r.end<data.today?b>=addDate(r.start,-cd):a<=addDate(r.actualReturn?returnDate(r.actualReturn):r.end,cd)&&b>=addDate(r.start,-cd)));
+}
+function dateStatus(g,d,borrower=false){
+ if(d<data.today)return 'Past';
+ if(borrower&&cooldownConflict(g,d,d))return 'Cooldown';
+ const c=dateCounts(g,d);
+ if(c.free===c.total)return 'Available';
+ if(c.free>0)return 'Partial';
+ if(c.usable===0)return 'Unavailable';
+ if(c.reserved>0)return 'Reserved';
+ if(c.blocked>0)return 'Blackout';
+ return 'Unavailable';
+}
+function rangeCapacity(g,a,b,borrower=true){
+ if(!g||!a||!b||a<data.today||b<a||!Number.isFinite(dayNumber(a))||!Number.isFinite(dayNumber(b)))return 0;
+ if(borrower&&cooldownConflict(g,a,b))return 0;
+ const boundaries=new Set([a]);
+ for(const r of [...data.calendar,...data.blocks]){
+  if(r.gearId!==g.id||r.start>b||(!r.overdue&&r.end<a))continue;
+  if(r.start>=a&&r.start<=b)boundaries.add(r.start);
+  if(!r.overdue&&r.end>=a&&r.end<b)boundaries.add(addDate(r.end,1));
+ }
+ return Math.min(...[...boundaries].map(d=>dateCounts(g,d).free));
+}
+function available(g,a,b,quantity=1){if(!a&&!b)return true;a=a||b;b=b||a;return rangeCapacity(g,a,b)>=quantity;}
+function requestRangeValid(g,a,b,quantity=1){return Number.isSafeInteger(Number(quantity))&&Number(quantity)>=1&&a>=data.earliestPickup&&b>=a&&dayNumber(b)-dayNumber(a)+1<=Number(data.settings.maxDays)&&available(g,a,b,Number(quantity));}
+function quantityLine(g){const c=dateCounts(g,data.today);return '<span class="caption"><span class="mono">'+c.free+' / '+c.total+'</span> available today'+(g.activeQuantity?' · '+Number(g.activeQuantity)+' checked out':'')+(g.maintenanceQuantity?' · '+Number(g.maintenanceQuantity)+' in maintenance':'')+'</span>'+(g.stockShortage?'<span class="note">Potential stock shortage; review confirmed bookings and blackouts.</span>':'');}
+function basketStockText(g,a,b){return a&&b?rangeCapacity(g,a,b)+' available for these dates':'Total stock: '+itemQty(g)+'; choose dates to check availability.';}
+function updateBasketAvailability(form){
+ const a=form.elements.start.value,b=form.elements.end.value;
+ for(const id of basket){const gear=eq(id),input=form.elements['qty_'+id],label=$('stock_'+id);if(!gear||!input||!label)continue;
+ const max=a&&b?rangeCapacity(gear,a,b):itemQty(gear);
+ input.max=String(Math.max(1,max));label.textContent=basketStockText(gear,a,b);
+ }
+}
+function dateField(label,name,value,min,max='',required=true){return field(label,name,value,'date',required).replace('type="date"','type="date" min="'+esc(min)+'"'+(max?' max="'+esc(max)+'"':''));}
+function filtered(){return data.gear.filter(g=>(view!=='My equipment'||g.ownerId===data.me.id)&&(!filter.q||[g.product,g.manufacturer,g.description].join(' ').toLowerCase().includes(filter.q.toLowerCase()))&&(!filter.category||g.category===filter.category)&&(!filter.owner||g.ownerName===filter.owner)&&(!filter.size||String(g.size).toLowerCase().includes(filter.size.toLowerCase()))&&(!filter.condition||g.condition===filter.condition)&&(!filter.centre||g.centres.includes(filter.centre))&&(!filter.access||g.access===filter.access)&&(view!=='Catalogue'||available(g,filter.start,filter.end)));}
+function toolbar(){return '<form id="filter" class="toolbar">'+field('Search','q',filter.q)+select('Category','category',['',...data.categories.map(c=>c.name)],filter.category)+select('Owner','owner',['',...new Set(data.gear.map(g=>g.ownerName).filter(Boolean))],filter.owner)+field('Size','size',filter.size)+select('Condition','condition',['',...conditions],filter.condition)+select('Handover centre','centre',['',...new Set(data.gear.flatMap(g=>g.centres))],filter.centre)+(isCore()?select('Lending access','access',[{label:'All eligible',value:''},{label:'Guest accessible',value:'All'},{label:'Core only',value:'Core'},{label:'Private',value:'Private'}],filter.access):'')+(view==='Catalogue'?dateField('Available from','start',filter.start,data.today,'',false)+dateField('Available until','end',filter.end,filter.start||data.today,'',false):'')+'<button class="btn" type="submit">Apply filters</button>'+btn('Clear','clearFilter')+'</form>';}
+function card(g){const next=data.calendar.filter(r=>r.gearId===g.id&&r.start>=data.today).sort((a,b)=>a.start.localeCompare(b.start))[0];return '<article class="card"><button class="card" style="border:0;padding:0" data-act="gear" data-id="'+esc(g.id)+'">'+photo(g)+'<b>'+esc(g.manufacturer+' '+g.product)+'</b><span class="row">'+pill(g)+'</span><span class="row"><span class="who">Owner: '+esc(g.ownerName)+'</span></span><span class="row">'+status(g.status)+' <span class="muted">'+esc(g.condition)+'</span></span><span class="row">'+quantityLine(g)+'</span>'+(next?'<span class="row caption">Next reservation <span class="mono">'+esc(next.start)+'</span></span>':'')+'</button>'+(eligible()&&!own(g)&&!['Maintenance','Unavailable'].includes(g.status)?'<div class="row" style="margin-top:8px">'+btn(basket.has(g.id)?'Remove from basket':'Add to basket','basketToggle',g.id)+'</div>':'')+'</article>';}
+function gearView(){const list=filtered();return '<div class="row"><h2 class="page-title">'+esc(view)+'</h2><span class="spacer"></span>'+(isCore()?btn('Add equipment','newGear','','primary'):'')+'</div>'+toolbar()+(view==='Kanban'?'<div class="board">'+phases.map(s=>'<section class="col"><div class="col-h">'+status(s)+'<span class="mono">'+list.filter(g=>g.status===s).length+'</span></div><div class="col-body">'+(list.filter(g=>g.status===s).map(card).join('')||'<div class="empty">Nothing here</div>')+'</div></section>').join('')+'</div>':'<div class="catalog">'+(list.map(card).join('')||'<div class="empty">No equipment matches.</div>')+'</div>');}
+function gearForm(g={}){form(g.id?'Edit equipment':'Add equipment',field('Manufacturer','manufacturer',g.manufacturer,'text',true)+field('Product name','product',g.product,'text',true)+select('Category','category',data.categories.map(c=>c.name),g.category,true)+field('Size','size',g.size)+numberField('Total quantity','quantity',itemQty(g),1,10000)+numberField('Units in maintenance','maintenanceQuantity',Number(g.maintenanceQuantity||0),0,10000)+select('Condition of lendable units','condition',conditions,g.condition||'Good',true)+select('Lending access','access',[{label:'Owner only',value:'Private'},{label:'Core members',value:'Core'},{label:'Core and guests',value:'All'}],g.access||'Core',true)+field('Replacement value (CAD)','replacementCAD',g.replacementCAD,'number')+field('Storage location (private)','storage',g.storage)+area('Description','description',g.description)+area('Included components (one per line)','components',g.components)+area('Lending instructions','instructions',g.instructions)+area('Private notes','notes',g.notes),p=>saveGearWithPhoto(g,p),photoEditor(g));initPhotoEditor(g);}
+function calendar(g){
+ const y=month.getFullYear(),m=month.getMonth(),days=new Date(y,m+1,0).getDate(),first=new Date(y,m,1).getDay(),borrower=!own(g)&&eligible();
+ return '<div class="calendar-nav">'+btn('Previous','prevMonth',g.id)+'<strong>'+month.toLocaleDateString('en-CA',{month:'long',year:'numeric'})+'</strong>'+btn('Next','nextMonth',g.id)+'</div><div class="calendar">'+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>'<div class="caption">'+d+'</div>').join('')+Array.from({length:first},()=>'<div></div>').join('')+Array.from({length:days},(_,i)=>{
+ const d=y+'-'+String(m+1).padStart(2,'0')+'-'+String(i+1).padStart(2,'0'),phase=dateStatus(g,d,borrower),selectingEnd=!!requestDates.start&&!requestDates.end&&d>=requestDates.start;
+ const valid=borrower&&['Available','Partial'].includes(phase)&&(selectingEnd?requestRangeValid(g,requestDates.start,d):d>=data.earliestPickup);
+ const selected=borrower&&requestDates.start&&d>=requestDates.start&&d<=(requestDates.end||requestDates.start);
+ const c=dateCounts(g,d),label=phase==='Past'?'':c.total>1&&phase!=='Cooldown'?c.free+'/'+c.total:phase,reason=phase==='Past'?'Past date':phase==='Cooldown'?'Borrower cooldown':c.free+' of '+c.total+' available'+(!valid&&borrower?' (not selectable for requested dates)':'');
+ const cls='day date-'+phase.toLowerCase()+(selected?' selected':'')+(d===data.today?' today':'');
+ return '<button type="button" class="'+cls+'" data-act="pickDay" data-id="'+esc(g.id+'|'+d)+'" '+(!valid?'disabled':'')+' aria-label="'+esc(d+' '+reason)+'" title="'+esc(reason)+'"><span class="mono">'+String(i+1)+'</span>'+(label?'<span class="day-label">'+esc(label)+'</span>':'')+'</button>';
+ }).join('')+'</div><p class="caption">Numbers show available / total units. Partial stock can be reserved.</p>';
+}
+function gearDetail(g){const manage=own(g);openDrawer(g.manufacturer+' '+g.product,gallery(g)+'<div class="row">'+pill(g)+status(g.status)+'</div><p>Owner: '+esc(g.ownerName)+' · '+esc(g.condition)+'</p><p>'+quantityLine(g)+'</p><p>'+esc(g.description)+'</p><p><strong>Included components</strong><br>'+esc(g.components||'None listed').replace(/\n/g,'<br>')+'</p><p><strong>Lending instructions</strong><br>'+esc(g.instructions||'None listed')+'</p>'+ (g.replacementCAD!==''?'<p>Replacement value: CAD $'+esc(g.replacementCAD)+'</p>':'')+'<p>Handover centres by arrangement: '+esc(g.centres.join(', '))+'</p><h3 class="section-title">Availability calendar</h3>'+calendar(g)+(!manage?'<p class="caption">Borrowing dates: '+esc(requestDates.start||'Choose pickup')+' – '+esc(requestDates.end||'Choose return')+'</p>'+btn('Clear selected dates','clearRequestDates',g.id):'')+(manage?'<h3 class="section-title">Manage equipment</h3><div class="row">'+btn('Edit','editGear',g.id,'primary')+btn('Photos','photo',g.id)+btn('Blackout dates','blackout',g.id)+btn('Change status','gearStatus',g.id)+'</div>'+data.blocks.filter(x=>x.gearId===g.id).map(x=>'<div class="row"><span class="mono">'+esc(x.start)+' – '+esc(x.end)+' · '+itemQty(x)+' blocked</span>'+btn('Remove blackout','clearBlackout',x.id)+'</div>').join(''):eligible()?'<div class="form-actions">'+btn(basket.has(g.id)?'Remove from basket':'Add to basket','basketToggle',g.id,'primary')+'</div>':''));}
+function basketView(){const gs=[...basket].map(eq).filter(Boolean);if(!gs.length)return '<h2 class="page-title">Borrowing basket</h2><p class="muted">Add equipment from the catalogue.</p>';return '<h2 class="page-title">Borrowing basket</h2><form id="basketForm" class="fieldgroup profile"><div class="grid">'+dateField('Pickup date','start',requestDates.start,data.earliestPickup)+dateField('Return date','end',requestDates.end,requestDates.start||data.earliestPickup,requestDates.start?addDate(requestDates.start,Number(data.settings.maxDays)-1):'')+area('Trip or purpose','purpose','',true)+'</div>'+gs.map(g=>'<div class="panel"><div class="row"><strong>'+esc(g.product)+'</strong><span class="spacer"></span>'+btn('Remove','basketToggle',g.id)+'</div><p class="caption">Owner: '+esc(g.ownerName)+'</p>'+numberField('Quantity requested','qty_'+g.id,basketQuantities.get(g.id)||1,1,Math.max(1,requestDates.start&&requestDates.end?rangeCapacity(g,requestDates.start,requestDates.end):itemQty(g)))+'<p class="caption" id="stock_'+esc(g.id)+'">'+esc(basketStockText(g,requestDates.start,requestDates.end))+'</p>'+select('Preferred centre (by arrangement)','centre_'+g.id,['No preference',...g.centres,'Other by arrangement'],'No preference')+'</div>').join('')+'<button class="btn primary" type="submit" '+(!eligible()?'disabled':'')+'>Submit borrowing requests</button></form>';}
+function masterCalendar(){const y=month.getFullYear(),m=month.getMonth(),n=new Date(y,m+1,0).getDate();return '<h2 class="page-title">Reservation calendar</h2><div class="calendar-nav">'+btn('Previous','prevMaster')+'<strong>'+month.toLocaleDateString('en-CA',{month:'long',year:'numeric'})+'</strong>'+btn('Next','nextMaster')+'</div><div class="table-wrap"><table><thead><tr><th>Equipment</th>'+Array.from({length:n},(_,i)=>'<th class="mono">'+(i+1)+'</th>').join('')+'</tr></thead><tbody>'+data.gear.map(g=>'<tr><td>'+esc(g.product)+'</td>'+Array.from({length:n},(_,i)=>{const d=y+'-'+String(m+1).padStart(2,'0')+'-'+String(i+1).padStart(2,'0');const phase=dateStatus(g,d,false),c=dateCounts(g,d);return '<td title="'+esc(phase+': '+c.free+' of '+c.total+' available')+'" class="master-date date-'+phase.toLowerCase()+(d===data.today?' today':'')+'">'+(phase==='Past'?'':c.free)+'</td>';}).join('')+'</tr>').join('')+'</tbody></table></div><p class="caption">Numbers show available units per day; past dates are grey.</p><h3 class="section-title">My handover appointments</h3>'+reservationList(data.reservations.filter(r=>r.pickupAt||r.returnAt),'',true);}
+function reservationActive(r){return ['Approved','Checked out','Return pending'].includes(r.status);}
+function reservationBadge(r){return status(r.status)+(r.extensionStatus==='Pending'&&reservationActive(r)?' <span class="pill warn">Extension requested</span>':'');}
+function reservationList(rs,title='',compact=false){
+ const card=r=>'<div class="panel"><div class="row"><strong>'+esc(r.gearName)+' <span class="mono">× '+itemQty(r)+'</span></strong><span class="spacer"></span>'+reservationBadge(r)+'</div><p class="caption">'+esc(r.gearOwner===data.me.id?'Borrower: '+r.borrowerName:'Owner: '+r.ownerName)+' · <span class="mono">'+esc(r.start)+' – '+esc(r.end)+'</span></p>'+(r.pickupAt?'<p>Pickup: '+esc(formatHandoverDate(r.pickupAt))+' '+esc(r.pickupCentre)+'</p>':'')+(r.returnAt?'<p>Return: '+esc(formatHandoverDate(r.returnAt))+' '+esc(r.returnCentre)+'</p>':'')+btn('View reservation','reservation',r.id)+'</div>';
+ const groups=[['Pending requests',['Pending'],false],['Upcoming reservations',['Approved'],false],['Active loans',['Checked out','Return pending'],false],['Completed reservations',['Returned'],true],['Cancelled and declined',['Cancelled','Declined'],true]];
+ return (title?'<h2 class="page-title">'+esc(title)+'</h2>':'')+(rs.length?groups.map(([label,states,collapsed])=>{const group=rs.filter(r=>states.includes(r.status)).sort((a,b)=>String(a.start).localeCompare(String(b.start)));if(!group.length)return '';const items='<div class="list">'+group.map(card).join('')+'</div>';return collapsed?'<details class="reservation-group"><summary>'+label+' <span class="mono">('+group.length+')</span></summary>'+items+'</details>':'<h3 class="section-title">'+label+' <span class="mono">('+group.length+')</span></h3>'+items;}).join(''):'<p class="empty">Nothing here.</p>');
+}
+function reservationEmail(r){return String((r.gearOwner===data.me.id?r.borrowerEmail:r.ownerEmail)||'').trim();}
+function nativeLinks(r){
+ const owner=r.gearOwner===data.me.id,role=owner?'borrower':'owner',phone=String(owner?r.borrowerPhone:r.ownerPhone).replace(/[^+0-9]/g,''),email=reservationEmail(r),encoded=encodeURIComponent(email).replace(/%40/g,'@');
+ return '<div class="row">'+(phone?'<a class="btn" href="sms:'+esc(phone)+'">Text '+role+'</a>':'')+(email?'<details class="contact-options"><summary class="btn">Email '+role+'</summary><div class="row"><a class="btn" href="https:\/\/mail.google.com/mail/?view=cm&amp;fs=1&amp;to='+esc(encodeURIComponent(email))+'" target="_blank" rel="noopener noreferrer">Gmail</a><a class="btn" href="mailto:'+esc(encoded)+'">Default email app</a>'+btn('Copy email address','copyReservationEmail',r.id)+'</div><label class="f"><span>Email address</span><input type="text" readonly value="'+esc(email)+'"></label></details>':'')+'</div>';
+}
+async function copyReservationEmail(r){
+ const email=reservationEmail(r);if(!email)return;
+ try{await navigator.clipboard.writeText(email);toast('Email address copied');}
+ catch(e){const input=document.querySelector('.contact-options input');if(input){input.focus();input.select();try{if(document.execCommand('copy')){toast('Email address copied');return;}}catch(_){}toast('Email address selected. Use your device’s copy command.');}}
+}
+function isMapsLink(value){return /^https:\/\/(?:maps\.app\.goo\.gl\/[^\s]+|goo\.gl\/maps\/[^\s]+|(?:www\.)?google\.(?:com|ca)\/maps(?:[/?#][^\s]*)?|maps\.google\.(?:com|ca)(?:[/?#][^\s]*)?)$/i.test(String(value||'').trim());}
+function mapsHref(location,centre){
+ const value=String(location||'').trim();if(!value)return '';
+ if(isMapsLink(value))return value;
+ if(/^https?:\/\//i.test(value))return ''; // legacy non-Maps URL remains plain text
+ const city=String(centre||'').trim();
+ const query=city&&!['No preference','Other by arrangement'].includes(city)&&!value.toLowerCase().includes(city.toLowerCase())?value+', '+city:value;
+ return 'https:\/\/www.google.com/maps/search/?api=1&query='+encodeURIComponent(query);
+}
+function arrangementView(r,k){
+ const at=r[k+'At'],location=r[k+'Location'],centre=r[k+'Centre'],place=r[k+'PlaceId'],pin=r[k+'Pin'],notes=k==='return'?r.returnHandoverNotes:r.pickupNotes;
+ let link=at?mapsHref(location,centre):'',direct=isMapsLink(location);
+ if(place){link='https:\/\/www.google.com/maps/search/?api=1&query='+encodeURIComponent(location||centre||'Meeting location')+'&query_place_id='+encodeURIComponent(place);direct=true;}
+ if(pin){link='https:\/\/www.google.com/maps/search/?api=1&query='+encodeURIComponent(pin);direct=true;}
+ const canEdit=isCore()&&r.gearOwner===data.me.id&&reservationActive(r)&&(k==='return'||r.status==='Approved');
+ return '<section class="handover-summary"><div class="row"><h3>'+esc(k==='pickup'?'Pickup':'Return')+'</h3><span class="spacer"></span>'+(canEdit&&at?btn('Edit','arrangeKind',r.id+'|'+k,'small'):'')+'</div>'+(at?'<p><span class="mono">'+esc(formatHandoverDate(at))+'</span><br>'+esc(centre)+(location?'<br>'+esc(isMapsLink(location)?'Saved Google Maps location':location):'')+'</p>':'<p>Not arranged</p>')+(link?'<a class="btn" href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">'+(direct?'Open in Google Maps':'Search in Google Maps')+'</a>':'')+(notes?'<p>'+esc(notes)+'</p>':'')+'</section>';
+}
+function formatHandoverDate(v){return new Date(v).toLocaleString('en-CA',{timeZone:'America/Toronto',dateStyle:'medium',timeStyle:'short'})+' ET';}
+function torontoTime(v){if(!v)return '';const d=new Date(v);if(isNaN(d))return '';return new Intl.DateTimeFormat('en-GB',{timeZone:'America/Toronto',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d);}
+function reservationProgress(r){
+ if(['Cancelled','Declined'].includes(r.status))return '';
+ const reached=[true,!!r.approvedAt||reservationActive(r)||r.status==='Returned',!!r.pickupAt||!!r.transferAt||!!r.actualCheckout,!!r.actualCheckout||['Checked out','Return pending','Returned'].includes(r.status),!!r.returnAt||r.status==='Returned',r.status==='Returned'];
+ const labels=['Requested','Approved','Pickup arranged','Checked out','Return arranged','Returned'];
+ const next=reached.indexOf(false);
+ return '<ol class="reservation-progress" aria-label="Reservation progress">'+labels.map((x,i)=>'<li class="'+(reached[i]?'done':i===next?'current':'')+'" '+(i===next?'aria-current="step"':'')+'><span class="progress-dot" aria-hidden="true">'+(reached[i]?'✓':i+1)+'</span>'+esc(x)+'</li>').join('')+'</ol>';
+}
+function reservationTimeline(r){return '<h3 class="section-title">Activity history</h3><ol class="reservation-history">'+((r.timeline||[]).map(e=>'<li><strong>'+esc(e.label)+(e.actor?' · '+esc(e.actor):'')+'</strong><span class="caption mono">'+esc(formatHandoverDate(e.at))+(e.date?' · '+esc(e.date):'')+'</span></li>').join('')||'<li class="caption">No history recorded.</li>')+'</ol>';}
+function extensionPossible(r){return reservationActive(r)&&r.end>=data.today&&(!r.returnAt||Date.parse(r.returnAt)>=Date.now())&&r.end<addDate(r.start,Number(r.policyMax||data.settings.maxDays)-1);}
+function reservationDetail(r){
+ const o=r.gearOwner===data.me.id&&isCore(),b=r.borrowerId===data.me.id,active=['Checked out','Return pending'].includes(r.status),pending=r.status==='Pending',approved=r.status==='Approved',ext=reservationActive(r)&&r.extensionStatus==='Pending',canExtend=b&&eligible()&&extensionPossible(r);
+ let primary='',more='',notice='',secondary='';
+ if(o&&pending){primary=btn('Approve request','resAct',r.id+'|Approve','primary');secondary=btn('Decline','resAct',r.id+'|Decline');}
+ if(b&&pending)notice='Awaiting owner approval.';
+ if(o&&approved){if(r.transferFrom&&r.transferReleased&&r.transferReceived)primary=btn('Finalize transfer','transferFinalize',r.id,'primary');else if(r.transferFrom)notice='Awaiting borrower transfer confirmations.';else if(!r.pickupAt)primary=btn('Arrange pickup','arrangeKind',r.id+'|pickup','primary');else if(r.start===data.today)primary=btn('Confirm checkout','checkout',r.id,'primary');else notice=r.start>data.today?'Checkout is available on the reserved pickup date.':'The pickup date has passed. Contact the borrower.';if(!r.returnAt)more+=btn('Arrange return','arrangeKind',r.id+'|return');if(!r.transferFrom)more+=btn('Authorize direct transfer','transferAuth',r.id);}
+ if(b&&approved)notice=r.pickupAt||r.transferAt?'View the agreed pickup details below.':'Awaiting pickup arrangements.';
+ if(o&&active){if(r.status==='Return pending'||r.returnAt){primary=btn('Confirm return','return',r.id,'primary');if(!r.returnAt)more+=btn('Arrange return','arrangeKind',r.id+'|return');}else{primary=btn('Arrange return','arrangeKind',r.id+'|return','primary');more+=btn('Confirm return','return',r.id);}}
+ if(b&&active){if(!r.borrowerAcknowledged)primary=btn('Acknowledge receipt','resAct',r.id+'|Acknowledge','primary');else if(r.status==='Checked out')primary=btn('Request return','resAct',r.id+'|Return pending','primary');if(r.status==='Return pending')notice='Awaiting owner confirmation of return.';}
+ if(canExtend&&!ext){if(b&&approved){primary=btn('Request extension','requestExtension',r.id,'primary');}else more+=btn('Request extension','requestExtension',r.id);}
+ if(b&&ext)more+=btn('Withdraw extension','resAct',r.id+'|Withdraw extension');
+ if(o&&ext){if(primary)more+=primary.replace('btn primary','btn ');primary=btn('Approve extension','resAct',r.id+'|Approve extension','primary');secondary=btn('Decline extension','resAct',r.id+'|Decline extension');}
+ if(b&&(pending||approved))more+=btn('Cancel request','resAct',r.id+'|Cancel');
+ if(o&&(pending||approved))more+=btn('Owner cancellation','ownerCancel',r.id);
+ if(r.transferFrom&&approved){if(b&&r.transferReleased&&!r.transferReceived)primary=btn('Confirm transfer receipt','transferReceive',r.id,'primary');if(!b&&!o&&!r.transferReleased)primary=btn('Confirm handover','transferRelease',r.id,'primary');}
+ if(o&&r.actualCheckout&&!r.strikeId&&data.members?.some(m=>m.id===r.borrowerId&&m.role==='Guest'))more+=btn('Record disrupted reservation','strike',r.id,'danger');
+ if(!o&&!b&&r.transferFrom){openDrawer(r.gearName,'<p>'+reservationBadge(r)+'</p><p>Direct transfer: '+esc(r.transferLocation)+' · '+esc(formatHandoverDate(r.transferAt))+'</p><p>Quantity: '+itemQty(r)+'</p>'+nativeLinks(r)+'<div class="row">'+primary+'</div>');return;}
+ const extension=ext?'<section class="note"><strong>Extension requested</strong><p>Proposed return: <span class="mono">'+esc(r.extensionEnd)+'</span></p>'+(r.extensionNote?'<p>'+esc(r.extensionNote)+'</p>':'')+'<p class="caption">The current return date remains in effect until approved.</p></section>':'';
+ openDrawer(r.gearName,'<div class="row">'+reservationBadge(r)+'</div><p>Quantity booked: <strong class="mono">'+itemQty(r)+'</strong></p><p>Borrower: '+esc(r.borrowerName)+'<br>Owner: '+esc(r.ownerName)+'</p><p class="mono">'+esc(r.start)+' – '+esc(r.end)+'</p>'+reservationProgress(r)+extension+(notice?'<p class="caption">'+esc(notice)+'</p>':'')+'<div class="row reservation-primary">'+primary+secondary+'</div><p>Purpose: '+esc(r.purpose)+'<br>Preferred centre: '+esc(r.preferredCentre)+'</p>'+nativeLinks(r)+(more?'<details class="reservation-more"><summary>More options</summary><div class="row">'+more+'</div></details>':'')+'<h3 class="section-title">Agreed arrangements</h3>'+['pickup','return'].map(k=>arrangementView(r,k)).join('')+(r.transferFrom?'<p>Direct transfer: '+esc(r.transferLocation)+' · '+esc(r.transferAt)+'<br>Outgoing: '+esc(r.transferOutgoingName)+'<br>'+esc(r.transferReleased?'Handover confirmed':'Handover pending')+' · '+esc(r.transferReceived?'Receipt confirmed':'Receipt pending')+'</p>':'')+(r.actualCheckout?'<p>Checked out: '+esc(formatHandoverDate(r.actualCheckout))+' · '+esc(r.checkoutCondition)+'</p>':'')+(r.actualReturn?'<p>Returned: '+esc(formatHandoverDate(r.actualReturn))+' · '+esc(r.returnCondition)+(r.maintenanceReturned!==''&&r.maintenanceReturned!=null?' · '+Number(r.maintenanceReturned)+' placed in maintenance':'')+'</p>':'')+reservationTimeline(r));
+}
+function localDateTime(v){if(!v)return '';const d=new Date(v),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+'T'+z(d.getHours())+':'+z(d.getMinutes());}
+function arrangementFields(r,k){
+ const title=k==='pickup'?'Pickup':'Return',date=k==='pickup'?r.start:r.end,notes=k==='return'?r.returnHandoverNotes:r.pickupNotes;
+ const loc=r[k+'Location']||'';
+ return '<section class="handover-editor wide"><h3>'+title+'</h3><div class="grid"><div class="f fixed-date"><span class="caption">Reservation date (fixed)</span><span class="mono">'+esc(date)+'</span></div>'+field('Meeting time (Eastern)',k+'Time',torontoTime(r[k+'At']),'time',true)+field('Handover centre',k+'Centre',r[k+'Centre']||r.preferredCentre,'text',true)+field('Meeting name or address (your own description)',k+'Location',loc,'text',true).replace('class="f"','class="f wide"').replace('type="text"','type="text" maxlength="2048"')+'<input type="hidden" name="'+k+'PlaceId" value="'+esc(r[k+'PlaceId']||'')+'"><input type="hidden" name="'+k+'Pin" value="'+esc(r[k+'Pin']||'')+'"><div class="wide"><div class="row">'+btn('Choose on Google Maps','openMapPicker',r.id+'|'+k)+btn('Use manual location','clearMapSelection',k)+'</div><p class="caption">Optional: Google Maps receives search terms when you use the picker. '+(data.mapsPolicyUrl?'<a href="'+esc(data.mapsPolicyUrl)+'" target="_blank" rel="noopener noreferrer">Maps terms and privacy</a>':'')+'</p><p id="mapSelection" class="caption">'+esc(r[k+'PlaceId']?'Google Maps place saved':r[k+'Pin']?'Meeting pin saved':isMapsLink(loc)?'Existing Maps link retained':'Manual location')+'</p><div id="mapPicker" hidden class="map-picker"></div></div>'+area('Additional instructions',k+'Notes',notes)+'</div></section>';
+}
+function arrange(r,k='pickup',guided=false){
+ if(k==='pickup'&&r.status!=='Approved')k='return';
+ const title=(r[k+'At']?'Edit ':'Arrange ')+k;
+ // A first pickup arrangement leads to the return form only if a return
+ // has not already been agreed. Editing existing arrangements stays local.
+ const continueToReturn=k==='pickup'&&!r.pickupAt&&!r.returnAt;
+ const finishing=k==='return'&&guided;
+ form(title,arrangementFields(r,k),p=>{
+  const loc=String(p[k+'Location']||'').trim();
+  if(/^https?:\/\//i.test(loc)&&!isMapsLink(loc)){toast('Enter a meeting name or address.',true);return;}
+  if(!loc||!p[k+'Time']||!String(p[k+'Centre']||'').trim()){toast('Enter the centre, meeting location and time.',true);return;}
+  perform('reservation',{...p,id:r.id,action:'Arrange'},(k==='pickup'?'Pickup':'Return')+' arrangements saved',continueToReturn?'return':'');
+ });
+ const saveLabel=continueToReturn?'Save & continue':finishing?'Save & finish':'Save '+k+' arrangements';
+ $('dFoot').innerHTML='<button class="btn primary" type="submit" form="drawerForm">'+esc(saveLabel)+'</button>'+btn(guided||!r[k+'At']?'Arrange later':'Back to reservation','reservation',r.id,'ghost');
+}
+let mapsLoad=null,mapPickerGeneration=0;
+function loadMaps(key){
+ if(window.google?.maps?.importLibrary)return Promise.resolve();
+ if(mapsLoad)return mapsLoad;
+ mapsLoad=new Promise((resolve,reject)=>{
+  const script=document.createElement('script'),callback='sroMapsReady',timer=setTimeout(()=>fail('Google Maps did not load. Use manual entry.'),18000);
+  function finish(){clearTimeout(timer);delete window[callback];}
+  function fail(message){finish();script.remove();mapsLoad=null;reject(Error(message));}
+  window[callback]=()=>{finish();resolve();};
+  window.gm_authFailure=()=>{fail('Google Maps authorization failed. Check the API key restrictions.');if($('mapPicker'))$('mapPicker').textContent='Google Maps authorization failed. Use manual entry or review the key settings.';};
+  script.src='https:\/\/maps.googleapis.com/maps/api/js?key='+encodeURIComponent(key)+'&v=weekly&loading=async&callback='+callback;
+  script.async=true;script.referrerPolicy='strict-origin-when-cross-origin';script.onerror=()=>fail('Unable to load Google Maps. Use manual entry.');
+  document.head.appendChild(script);
+ });
+ return mapsLoad;
+}
+function mapCentre(centre){
+ const c=String(centre||'').toLowerCase();
+ const places=[['niagara falls',43.0896,-79.0849],['cambridge',43.3616,-80.3144],['stoney creek',43.218,-79.763],['hamilton',43.2557,-79.8711],['burlington',43.3255,-79.799],['kitchener',43.4516,-80.4925],['toronto',43.6532,-79.3832],['oakville',43.4675,-79.6877],['waterloo',43.4643,-80.5204]];
+ const match=places.find(x=>c.includes(x[0]));return match?{center:{lat:match[1],lng:match[2]},zoom:12,radius:25000}:{center:{lat:43.50,lng:-79.90},zoom:8,radius:140000};
+}
+function chooseMapValue(k,place,pin,label){
+ const f=$('drawerForm');if(!f?.elements[k+'PlaceId'])return;
+ f.elements[k+'PlaceId'].value=place||'';f.elements[k+'Pin'].value=pin||'';$('mapSelection').textContent=label;
+ const loc=f.elements[k+'Location'];if((place||pin)&&loc&&(!loc.value.trim()||isMapsLink(loc.value)||['Selected Google Maps location','Selected meeting pin'].includes(loc.value)))loc.value=place?'Selected Google Maps location':'Selected meeting pin';
+}
+function clearMapSelection(k){
+ mapPickerGeneration++;chooseMapValue(k,'','','Manual location');
+ const f=$('drawerForm');if(f?.elements[k+'Location']&&(isMapsLink(f.elements[k+'Location'].value)||['Selected Google Maps location','Selected meeting pin'].includes(f.elements[k+'Location'].value)))f.elements[k+'Location'].value='';
+ if($('mapPicker')){$('mapPicker').hidden=true;$('mapPicker').replaceChildren();}
+}
+async function openLocationPicker(r,k){
+ const host=$('mapPicker'),formEl=$('drawerForm'),gen=photoGeneration;
+ if(!host||!formEl||!r)return;
+ if(!host.hidden&&host.children.length)return;
+ const attempt=++mapPickerGeneration;host.hidden=false;host.innerHTML='<div class="sro-loader loading-inline" role="status" aria-label="Loading map"><svg viewBox="0 0 132 44" aria-hidden="true"><path class="lw" d="M-4,12 q11,-8 22,0 t22,0 t22,0 t22,0 t22,0 t22,0"/><path class="lw b" d="M-4,24 q11,-8 22,0 t22,0 t22,0 t22,0 t22,0 t22,0"/><path class="lw c" d="M-4,36 q11,-8 22,0 t22,0 t22,0 t22,0 t22,0 t22,0"/></svg></div>';
+ const valid=()=>gen===photoGeneration&&attempt===mapPickerGeneration&&host.isConnected&&!host.hidden;
+ try{
+  const cfg=await rpc('getMapsPickerConfig',session,r.id);if(!valid())return;
+  await loadMaps(cfg.key);if(!valid())return;
+  const [{Map,Circle},{PlaceAutocompleteElement}]=await Promise.all([google.maps.importLibrary('maps'),google.maps.importLibrary('places')]);if(!valid())return;
+  host.replaceChildren();
+  const search=new PlaceAutocompleteElement();search.setAttribute('aria-label','Search Google Maps for a meeting place');search.includedRegionCodes=['ca'];
+  const description=document.createElement('p');description.className='caption';description.textContent='Search for a place, or move the map and select a pin. Optionally replace the default meeting name with your own description.';
+  const mapDiv=document.createElement('div');mapDiv.className='meeting-map';mapDiv.setAttribute('aria-label','Google Maps meeting location picker');
+  const mapControls=document.createElement('div');mapControls.className='row';
+  const pinBtn=document.createElement('button');pinBtn.type='button';pinBtn.className='btn';pinBtn.textContent='Use map centre as pin';mapControls.append(pinBtn);
+  const privacy=document.createElement('p');privacy.className='caption';const a=document.createElement('a');a.href=cfg.policyUrl;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Maps terms and privacy';privacy.append(a);
+  host.append(search,description,mapDiv,mapControls,privacy);
+  const bias=mapCentre(formEl.elements[k+'Centre'].value);
+  const map=new Map(mapDiv,{center:bias.center,zoom:bias.zoom,mapTypeControl:false,streetViewControl:false,fullscreenControl:false,gestureHandling:'cooperative',clickableIcons:false});
+  search.locationBias={center:bias.center,radius:bias.radius};
+  let marker=null,selection=0;function highlight(pos){if(marker)marker.setMap(null);marker=new Circle({map,center:pos,radius:35,strokeColor:'#EA2088',strokeWeight:2,fillColor:'#EA2088',fillOpacity:.18,clickable:false});}
+  const pin=pos=>{if(!valid()||!pos)return;selection++;const coord=pos.lat().toFixed(6)+','+pos.lng().toFixed(6);highlight(pos);chooseMapValue(k,'',coord,'Meeting pin selected');};
+  map.addListener('click',e=>pin(e.latLng));pinBtn.onclick=()=>pin(map.getCenter());
+  map.addListener('idle',()=>{if(valid()&&map.getBounds())search.locationBias=map.getBounds();});
+  let biasSerial=0;
+  async function rebias(){
+   const serial=++biasSerial,centre=String(formEl.elements[k+'Centre'].value||'').trim(),initial=mapCentre(centre),before=selection;
+   search.locationBias={center:initial.center,radius:initial.radius};map.setCenter(initial.center);map.setZoom(initial.zoom);
+   if(initial.zoom!==8||!centre||/^(?:no preference|other by arrangement|my (?:home|place|location)|home|by arrangement)$/i.test(centre))return;
+   try{
+    const {Geocoder}=await google.maps.importLibrary('geocoding');if(!valid()||serial!==biasSerial||selection!==before)return;
+    const result=await new Geocoder().geocode({address:centre,region:'ca',componentRestrictions:{country:'CA'}});
+    const location=result.results?.[0]?.geometry?.location;
+    if(location&&valid()&&serial===biasSerial&&selection===before){search.locationBias={center:location,radius:25000};map.setCenter(location);map.setZoom(12);}
+   }catch(_){/* Optional centre lookup unavailable; map and search remain usable. */}
+  }
+  formEl.elements[k+'Centre'].addEventListener('change',()=>{if(valid())rebias();});
+  if(!r[k+'Pin']&&bias.zoom===8)rebias();
+
+  if(r[k+'Pin']){const [lat,lng]=r[k+'Pin'].split(',').map(Number);if(Number.isFinite(lat)&&Number.isFinite(lng)){map.setCenter({lat,lng});map.setZoom(15);highlight({lat,lng});}}
+  search.addEventListener('gmp-select',async ({placePrediction})=>{
+   const serial=++selection;try{
+    const place=placePrediction.toPlace();await place.fetchFields({fields:['location']});
+    if(!valid()||serial!==selection)return;
+    if(!(place.id||placePrediction.placeId)||!place.location)throw Error('No map location returned.');
+    map.setCenter(place.location);map.setZoom(16);highlight(place.location);
+    chooseMapValue(k,place.id||placePrediction.placeId,'','Google Maps place selected. Save with your own meeting description.');
+    const loc=formEl.elements[k+'Location'];if(isMapsLink(loc.value))loc.value='';
+   }catch(e){if(valid()&&serial===selection)toast('Location selection failed. Try another place or enter manually.',true);}
+  });
+  search.addEventListener('gmp-error',()=>{if(valid())toast('Google Maps search unavailable. Use manual entry.',true);});
+ }catch(e){if(valid()){host.textContent=err(e);toast(err(e),true);}}
+}
+
+function requestExtension(r){
+ if(!eligible()||!extensionPossible(r)){toast('No extension is available under the current borrowing rules.',true);return;}
+ const min=addDate(r.end,1),max=addDate(r.start,Number(r.policyMax||data.settings.maxDays)-1);
+ form('Request extension',dateField('Proposed return date','end',min,min,max)+area('Reason or note (optional)','note'),p=>perform('reservation',{...p,id:r.id,action:'Request extension'},'Extension requested'));
+ $('dFoot').innerHTML='<button class="btn primary" type="submit" form="drawerForm">Submit request</button>'+btn('Back to reservation','reservation',r.id,'ghost');
+}
+function checkCondition(r,action){
+ const g=eq(r.gearId),q=itemQty(r),labels=String(g?.components||'').split(/\n/).map(s=>s.trim()).filter(Boolean);
+ form(action+' · '+q+' '+(q===1?'unit':'units'),select(action==='Return'?'Condition of serviceable units (or overall condition if none)':'Condition','condition',conditions,action==='Return'?(r.checkoutCondition||g?.condition||'Good'):(g?.condition||'Good'),true)+(labels.length?'<div class="wide"><strong>Components present in all units</strong>'+labels.map((x,i)=>check(x,'component_'+i,action==='Return'&&String(r.checkoutComponents||'').split('\n').includes('Present: '+x))).join('')+'</div>':'')+area('Condition, missing components and damage notes','notes')+(action==='Return'?numberField('Units requiring maintenance','maintenanceQuantity',0,0,q):'')+check(action==='Return'?'I confirm all '+q+' units have been returned':action==='Receive'?'I confirm receipt of all '+q+' units':'I confirm all '+q+' units are checked out together','confirmAll'),p=>{
+ if(!p.confirmAll){toast('Confirm the full booking quantity first.',true);return;}
+ p.components=labels.length?labels.map((x,i)=>(p['component_'+i]?'Present: ':'Missing: ')+x).join('\n'):'None listed';
+ perform(action==='Receive'?'transfer':'reservation',{...p,id:r.id,action});
+ });
+}
+function membersView(){return '<h2 class="page-title">Member management</h2><div class="row">'+btn('Nominate guest','nominate','','primary')+(admin()?btn('Invite core member','inviteCore'):'')+'</div><h3 class="section-title">Guest nominations</h3>'+ (data.nominations.map(n=>'<article class="panel"><div class="row"><strong>'+esc(n.name)+'</strong>'+status(n.status)+'</div><p>'+esc(n.reason)+'</p><p class="caption">'+data.votes.filter(v=>v.nominationId===n.id&&v.decision==='Approve').length+' approvals</p>'+btn('Review nomination','nomination',n.id)+'</article>').join('')||'<p class="empty">No nominations.</p>')+'<h3 class="section-title">Members</h3>'+data.members.map(m=>'<div class="panel"><div class="row"><strong>'+esc(m.name)+'</strong><span class="spacer"></span>'+status(m.status)+'</div><p class="caption">'+esc(m.role)+' · '+m.strikes+' strikes</p>'+(m.role==='Guest'&&m.status==='Active'?btn('Suspend','suspend',m.id,'danger'):'')+(m.role==='Guest'&&m.status==='Suspended'&&!m.suspendedUntil?btn('Vote to reinstate','reinstate',m.id):'')+(admin()&&m.role==='Core'&&m.status==='Active'?btn('Remove core member','removeCore',m.id,'danger'):'')+'</div>').join('')+(admin()?'<h3 class="section-title">Invitations</h3>'+data.invitations.filter(i=>!i.usedAt).map(i=>'<div class="panel">'+esc(i.email)+' '+esc(i.role)+' '+btn('Resend','resend',i.id)+'</div>').join(''):'');}
+function nominationForm(){form('Nominate a guest',field('Name','name','','text',true)+field('Email','email','','email',true)+field('Home city or region','city','','text',true)+field('Relationship','relationship','','text',true)+field('Length known','knownFor','','text',true)+area('Outdoor experience together','outdoorsTogether','',true)+area('Previous gear lending experience','lentBefore','',true)+area('Reason for nomination','reason','',true)+area('Additional considerations','notes')+check('I recommend this person','endorse'),p=>perform('nominate',p));}
+function nominationDetail(n){const votes=data.votes.filter(v=>v.nominationId===n.id);openDrawer(n.name,'<p>'+status(n.status)+'</p>'+['email','city','relationship','knownFor','outdoorsTogether','lentBefore','reason','notes'].map(k=>'<p><strong>'+esc(k.replace(/([A-Z])/g,' $1'))+'</strong><br>'+esc(n[k])+'</p>').join('')+'<h3>Core member votes</h3>'+data.members.filter(m=>['Core','Admin'].includes(m.role)&&m.status==='Active').map(m=>'<p>'+esc(m.name)+': '+esc(votes.find(v=>v.voterId===m.id)?.decision||'Pending')+'</p>').join('')+(n.status==='Pending'?'<div class="row">'+btn('Approve','vote',n.id+'|Approve','primary')+btn('Decline','vote',n.id+'|Decline','danger')+'</div>':''));}
+function profileView(){return '<h2 class="page-title">My profile</h2><section class="panel profile"><form id="profileForm" class="fieldgroup"><div class="grid">'+field('Name','name',data.me.name,'text',true)+field('Phone','phone',data.me.phone,'tel',true)+field('Home city or region','city',data.me.city,'text',true)+(isCore()?area('Preferred handover centres (one per line)','centres',data.centres.join('\n'))+area('Handover instructions','notes',data.me.handoverNotes):'')+'</div><button class="btn primary" type="submit">Save profile</button></form><p>'+esc(data.me.email)+'</p>'+ (agreementAccepted()?'<span class="pill ok">Agreement accepted</span> '+btn('View accepted agreement','agreement'):btn('Accept borrowing agreement','agreement'))+'</section>'+(data.myStrikes.length?'<h3>Your strikes</h3>'+data.myStrikes.map(s=>'<div class="panel">'+esc(s.reason)+' · '+esc(s.timestamp)+'</div>').join(''):'');}
+function settingsView(){const names={maxDays:'Maximum loan days',cooldownDays:'Same-item cooldown days',advanceHours:'Advance notice hours',cancelHours:'Cancellation notice hours',strikeMonths:'Suspension months',banStrikes:'Strikes before ban',returnReminderHours:'Return reminder hours',pickupReminderHours:'Pickup reminder hours',nominationReminderHours:'Nomination reminder hours'};return '<h2 class="page-title">System settings</h2><p class="caption">App v'+APP_VERSION+' · Database schema v1.8</p><section class="panel profile"><form id="settingsForm" class="fieldgroup"><div class="grid">'+Object.entries(names).map(([k,v])=>field(v,k,data.settings[k],'number',true)).join('')+'</div><button class="btn primary" type="submit">Save settings</button></form></section><section class="panel"><h2>Borrowing agreement</h2><p>Current version: '+esc(data.settings.agreementVersion)+'</p>'+btn('Publish revised agreement','publishAgreement')+'</section><section class="panel"><h2>Categories</h2>'+data.categories.map(c=>'<p>'+esc(c.name)+'</p>').join('')+btn('Manage category','category')+'</section><h3 class="section-title">Recent activity</h3>'+data.activity.map(a=>'<p class="caption">'+esc(a.timestamp)+' · '+esc(a.action)+' · '+esc(a.recordId)+'</p>').join('');}
+document.addEventListener('change',e=>{
+ const el=e.target,f=el.form;if(!f)return;
+ if(el.name==='start'&&['basketForm','drawerForm','filter'].includes(f.id)){
+  const end=f.elements.end;
+  if(end&&end.type==='date'){end.min=el.value||data.today;if(f.id==='basketForm'&&el.value)end.max=addDate(el.value,Number(data.settings.maxDays)-1);if(end.value&&(end.value<end.min||end.max&&end.value>end.max))end.value='';}
+ }
+ if(f.id==='basketForm'){
+  if(el.name.startsWith('qty_'))basketQuantities.set(el.name.slice(4),el.value);
+  if(['start','end'].includes(el.name)){requestDates={start:f.elements.start.value,end:f.elements.end.value};updateBasketAvailability(f);}
+ }
+});
+document.addEventListener('submit',e=>{const f=e.target;if(f.id==='reportFilter'){e.preventDefault();reportState[reportKind()].filters=values(f);fetchReport();}else if(f.id==='filter'){e.preventDefault();filter={...blankFilters(),...values(f)};if(filter.start&&filter.end&&filter.end<filter.start){toast('Return must not precede pickup.',true);return;}content();}else if(f.id==='basketForm'){e.preventDefault();const p=values(f),ids=[...basket];requestDates={start:p.start,end:p.end};const quantities=Object.fromEntries(ids.map(id=>[id,Number(p['qty_'+id])]));if(ids.some(id=>!requestRangeValid(eq(id),p.start,p.end,quantities[id]))){toast('Check requested quantities, dates, availability, advance notice and borrowing cooldown.',true);return;}const centres=Object.fromEntries(ids.map(id=>[id,p['centre_'+id]]));(async()=>{if(busy)return;loading(true);try{await rpc('action',session,'basket',{ids,start:p.start,end:p.end,purpose:p.purpose,centres,quantities});basket.clear();basketQuantities.clear();requestDates={start:'',end:''};switchView('My reservations');await refresh();toast('Requests submitted');}catch(e){toast(err(e),true);}finally{loading(false);}})();}else if(f.id==='profileForm'){e.preventDefault();perform('profile',values(f));}else if(f.id==='settingsForm'){e.preventDefault();perform('settings',values(f));}});
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b||busy)return;const a=b.dataset.act,id=b.dataset.id||'',g=eq(id),r=res(id);try{switch(a){
+ case 'reportReset':reportState[reportKind()].filters={from:'',to:'',owner:'',item:'',category:'',borrower:''};fetchReport();break;
+ case 'reportExport':reportCSV();break;
+ case 'tab':switchView(id);closeDrawer();render();break;
+ case 'close':closeDrawer();break;
+ case 'logout':finishPickerPopup(pickerPopup);try{await rpc('clearDrivePicker',session);}catch(_){}try{await rpc('signOut',session);}catch(_){}session='';store.remove('session');await savedCopy.clear();location.href=INITIAL.url;break;
+ case 'reconnect':$('app').hidden=true;$('loading').hidden=false;await boot(true);break;
+ case 'clearFilter':filter=blankFilters();content();break;
+ case 'newGear':gearForm();break;
+ case 'editGear':gearForm(g);break;
+ case 'gear':gearDetail(g);break;
+ case 'basketToggle':if(basket.has(id)){basket.delete(id);basketQuantities.delete(id);}else{if(!requestDates.start&&view==='Catalogue'&&filter.start)requestDates={start:filter.start,end:filter.end};basket.add(id);basketQuantities.set(id,1);}closeDrawer();render();break;
+ case 'pickDay':{const [gid,d]=id.split('|');if(!requestDates.start||requestDates.end||d<requestDates.start){if(d<data.earliestPickup)break;requestDates={start:d,end:''};}else{if(!requestRangeValid(eq(gid),requestDates.start,d))break;requestDates.end=d;}gearDetail(eq(gid));break;}
+ case 'clearRequestDates':requestDates={start:'',end:''};gearDetail(g);break;
+ case 'prevMonth':case 'nextMonth':month=new Date(month.getFullYear(),month.getMonth()+(a==='prevMonth'?-1:1),1);gearDetail(g);break;
+ case 'prevMaster':case 'nextMaster':month=new Date(month.getFullYear(),month.getMonth()+(a==='prevMaster'?-1:1),1);content();break;
+ case 'photo':gearForm(g);$('photoEditor').scrollIntoView({block:'start'});break;
+ case 'chooseDevice':pickerAttempt++;finishPickerPopup(pickerPopup);$('pickerConsent').textContent='';$('devicePhoto').click();break;
+ case 'takePhoto':pickerAttempt++;finishPickerPopup(pickerPopup);$('pickerConsent').textContent='';$('cameraPhoto').click();break;
+ case 'coverPhoto':case 'movePhoto':case 'removeDraftPhoto':case 'replacePhoto':if(photoDraft&&!photoDraft.processing){pickerAttempt++;finishPickerPopup(pickerPopup);$('pickerConsent').textContent='';const i=Number(id),p=photoDraft;if(a==='replacePhoto')p.target=i;else{const x=p.entries.splice(i,1)[0];if(a!=='removeDraftPhoto')p.entries.splice(a==='coverPhoto'?0:i-1,0,x);p.target=null;}renderPhotoDraft();}break;
+ case 'pickDrive':await beginPickerUI();break;
+ case 'blackout':form('Blackout dates',dateField('From','start','',data.today)+dateField('Until','end','',data.today)+numberField('Quantity to block','quantity',itemQty(g),1,itemQty(g))+area('Reason','reason'),p=>perform('blackout',{...p,gearId:id}));break;
+ case 'clearBlackout':perform('clearBlackout',{id});break;
+ case 'gearStatus':form('Equipment status',select('Status (whole card)','status',[{label:'Available (clear maintenance)',value:'Available'},{label:'All units in maintenance',value:'Maintenance'},{label:'All units unavailable',value:'Unavailable'},{label:'Archive',value:'Archive'}],g.status,true),p=>perform('gearStatus',{...p,id}));break;
+ case 'reservation':reservationDetail(r);break;
+ case 'resAct':{const [rid,action]=id.split('|');if(['Decline','Cancel','Decline extension','Withdraw extension'].includes(action)&&!confirm(action+' this request?'))break;perform('reservation',{id:rid,action});break;}
+ case 'ownerCancel':form('Cancel reservation',area('Reason','reason','',true),p=>perform('reservation',{...p,id,action:'Owner cancel'}));break;
+ case 'arrange':arrange(r);break;
+ case 'arrangeKind':{const [rid,k]=id.split('|');arrange(res(rid),k);break;}
+ case 'requestExtension':requestExtension(r);break;
+ case 'openMapPicker':{const [rid,k]=id.split('|');await openLocationPicker(res(rid),k);break;}
+ case 'clearMapSelection':clearMapSelection(id);break;
+ case 'copyReservationEmail':await copyReservationEmail(r);break;
+ case 'extend':toast('The borrower must request an extension first.',true);break;
+ case 'checkout':checkCondition(r,'Checkout');break;
+ case 'return':checkCondition(r,'Return');break;
+ case 'transferAuth':{const options=data.reservations.filter(x=>x.gearId===r.gearId&&['Checked out','Return pending'].includes(x.status)&&x.borrowerId!==r.borrowerId&&itemQty(x)===itemQty(r)).map(x=>({label:x.borrowerName+' · '+itemQty(x)+' units',value:x.id}));if(!options.length)throw Error('No outgoing loan with matching quantity.');form('Authorize direct transfer',select('Current borrower','from',options,'',true)+field('Meeting location','location','','text',true)+field('Date and time','at','','datetime-local',true),p=>perform('transfer',{...p,at:new Date(p.at).toISOString(),id,action:'Authorize'}));break;}
+ case 'transferRelease':if(confirm('Confirm handover of all '+itemQty(r)+' units?'))perform('transfer',{id,action:'Release'});break;
+ case 'transferReceive':checkCondition(r,'Receive');break;
+ case 'transferFinalize':perform('transfer',{id,action:'Finalize'});break;
+ case 'strike':{const opts=data.reviewReservations.filter(x=>x.gearId===r.gearId&&x.id!==r.id&&x.start>r.end&&(x.start<=data.today||x.status==='Cancelled'&&x.cancelledAt)).map(x=>({value:x.id,label:x.start+' – '+x.end+' · '+itemQty(x)+' units ('+x.status+')'}));if(!opts.length)throw Error('No subsequent approved reservation.');form('Record guest strike',select('Affected confirmed reservation','affectedId',opts,'',true)+area('How this reservation was disrupted','reason','',true)+check('I confirm the stock figures reflect this pickup and the overdue units actually prevented fulfillment','confirmImpact'),p=>perform('strike',{...p,id}));break;}
+ case 'nominate':nominationForm();break;
+ case 'nomination':nominationDetail(data.nominations.find(x=>x.id===id));break;
+ case 'vote':{const [nid,decision]=id.split('|');if(decision==='Decline')form('Decline nomination',area('Private reason','reason'),p=>perform('vote',{...p,id:nid,decision}));else perform('vote',{id:nid,decision});break;}
+ case 'inviteCore':form('Invite core member',field('Google account email','email','','email',true),p=>perform('inviteCore',p));break;
+ case 'resend':perform('resend',{id});break;
+ case 'suspend':form('Suspend guest',area('Reason','reason','',true),p=>perform('guestStatus',{...p,id,action:'Suspend'}));break;
+ case 'reinstate':form('Vote to reinstate',select('Decision','decision',['Approve','Decline']),p=>perform('reinstate',{...p,id}));break;
+ case 'removeCore':if(confirm('Remove this core member? Resolve all loans first.'))perform('removeCore',{id});break;
+ case 'agreement':if(agreementAccepted()){openDrawer('Accepted borrowing agreement','<p class="pill ok">Accepted · version '+esc(data.settings.agreementVersion)+'</p><div class="agreement">'+esc(data.agreement.text)+'</div>');break;}form('Borrowing agreement','<div class="agreement wide">'+esc(data.agreement.text)+'</div>'+check('I accept this agreement','accept'),p=>perform('accept',{...p,version:data.agreement.version}));break;
+ case 'publishAgreement':form('Publish agreement',field('Version','version','','text',true)+area('Agreement text','text',data.agreement.text,true),p=>perform('agreement',p));break;
+ case 'category':form('Category',field('Category name','name','','text',true)+select('SRO colour','palette',['Pink','Blue','Green','Amber','Teal','Purple','Spare 1','Spare 2','Spare 3','Spare 4','Spare 5','Spare 6'].map((label,i)=>({label,value:String(i)}))),p=>perform('category',p));break;
+ }}catch(e){toast(err(e),true);}});
+$('dClose').onclick=$('scrim').onclick=closeDrawer;
+document.addEventListener('keydown',e=>{if(document.querySelector?.('dialog.fb-dialog[open]'))return;if(e.key==='Escape'&&$('drawer').classList.contains('on'))closeDrawer();if(e.key==='Tab'&&$('drawer').classList.contains('on')){const f=[...$('drawer').querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href]')];if(f.length){if(e.shiftKey&&document.activeElement===f[0]){e.preventDefault();f.at(-1).focus();}else if(!e.shiftKey&&document.activeElement===f.at(-1)){e.preventDefault();f[0].focus();}}}});
+/* Three staged images, first entry is always the cover. */
+function photoEditor(g){return '<section class="panel photo-editor" id="photoEditor"><h3>Equipment photos</h3><div id="photoPreview"></div><div id="photoControls" class="row">'+btn('Upload from device','chooseDevice')+btn('Google Drive','pickDrive')+btn('Take photo','takePhoto')+'</div><input hidden type="file" id="devicePhoto" accept="image/*,.heic,.heif"><input hidden type="file" id="cameraPhoto" accept="image/*,.heic,.heif" capture="environment"><p class="caption" id="photoStatus"></p><div id="pickerConsent" aria-live="polite"></div></section>';}
+function initPhotoEditor(g){const gen=photoGeneration;photoDraft={id:g.id||'',entries:slots(g).map(slot=>({slot})),target:null,processing:false,revision:0};for(const id of ['devicePhoto','cameraPhoto'])$(id).onchange=async e=>{const file=e.target.files[0];e.target.value='';if(file)await stageImage(file,gen);};renderPhotoDraft();}
+function renderPhotoDraft(){if(!photoDraft||!$('photoPreview'))return;const p=photoDraft,g=eq(p.id);$('photoPreview').innerHTML=p.entries.map((x,i)=>'<div class="photo-entry">'+(x.data?'<img class="gear-photo" alt="Photo preview" src="'+esc(x.data)+'">':photo(g,x.slot))+'<strong>'+(i===0?'Cover photo':'Photo '+(i+1))+'</strong><div class="row">'+(i?btn('Set as cover','coverPhoto',i):'')+(i>0?btn('Move earlier','movePhoto',i):'')+btn('Replace','replacePhoto',i)+btn('Remove','removeDraftPhoto',i,'danger')+'</div></div>').join('')||'<p class="muted">No photos yet.</p>';
+ $('photoStatus').textContent=p.processing?'Preparing photo…':p.target!==null?'Choose a source to replace photo '+(p.target+1)+'.':p.entries.length+' of 3 photos. Save the equipment to keep changes.';
+ $('photoControls').hidden=p.entries.length>=3&&p.target===null;
+ $('photoEditor').querySelectorAll('button').forEach(b=>b.disabled=p.processing);loadPhotos();}
+// HEIC/HEIF support. Prefer native browser decoding; load the integrity-pinned
+// open-source decoder only if a HEIF file cannot be decoded locally.
+const PHOTO_MIME_TYPES='image/jpeg,image/png,image/webp,image/heic,image/heif,image/heic-sequence,image/heif-sequence';
+let heicDecoderLoad;
+function photoTimeout(p,ms,message){
+  let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(message)),ms)})]).finally(()=>clearTimeout(timer));
+}
+function loadHeicDecoder(){
+  if(typeof window.HeicTo==='function')return Promise.resolve(window.HeicTo);
+  if(heicDecoderLoad)return heicDecoderLoad;
+  const script=document.createElement('script');
+  script.src='https:\/\/cdn.jsdelivr.net/npm/heic-to@1.6.7/dist/iife/heic-to.js';
+  script.integrity='sha384-f0j56i/85T2+bZ9Y5sSaw7lvxHImEr3LuncAm2tNkfvJdhfcNBPj7ES//QWvXCYC';
+  script.crossOrigin='anonymous';script.referrerPolicy='no-referrer';
+  heicDecoderLoad=photoTimeout(new Promise((resolve,reject)=>{
+    script.onload=()=>typeof window.HeicTo==='function'?resolve(window.HeicTo):reject(Error('HEIC converter did not initialize.'));
+    script.onerror=()=>reject(Error('HEIC converter could not load. Check your connection and try again.'));
+    document.head.appendChild(script);
+  }),20000,'HEIC converter timed out. Check your connection and try again.').catch(e=>{script.remove();heicDecoderLoad=null;throw e;});
+  return heicDecoderLoad;
+}
+async function isHeifPhoto(file){
+  if(/^image\/(?:heic|heif)(?:-sequence)?$/i.test(file.type||'')||/\.(?:heic|heif)$/i.test(file.name||''))return true;
+  const bytes=new Uint8Array(await file.slice(0,128).arrayBuffer());
+  const tag=i=>String.fromCharCode(...bytes.slice(i,i+4));
+  if(bytes.length<16||tag(4)!=='ftyp')return false;
+  const brands=new Set(['heic','heix','hevc','hevx','heim','heis','hevm','hevs','mif1','msf1']);
+  const boxSize=new DataView(bytes.buffer).getUint32(0);
+  for(let i=8;i+4<=Math.min(bytes.length,boxSize);i+=4){if(i!==12&&brands.has(tag(i)))return true;}
+  return false;
+}
+async function decodePhoto(file){
+  const url=URL.createObjectURL(file);
+  try{
+    const im=new Image();im.src=url;
+    await photoTimeout(im.decode(),20000,'Photo decoding timed out.');
+    if(!im.naturalWidth||!im.naturalHeight)throw Error('Invalid photo dimensions.');
+    return {image:im,width:im.naturalWidth,height:im.naturalHeight,release:()=>{}};
+  }catch(e){
+    if(!await isHeifPhoto(file))throw Error('Could not read this photo. Choose a JPEG, PNG, WebP or HEIC/HEIF image.');
+    const convert=await loadHeicDecoder();
+    const pending=convert({blob:file,type:'bitmap'});
+    let timedOut=false;
+    pending.then(bitmap=>{if(timedOut)bitmap.close();},()=>{});
+    let bitmap;try{bitmap=await photoTimeout(pending,60000,'HEIC conversion timed out. Try a smaller photo.');}catch(e){timedOut=true;throw Error('Could not convert this HEIC/HEIF photo. Try again or choose a JPEG copy.');}
+    return {image:bitmap,width:bitmap.width,height:bitmap.height,release:()=>bitmap.close()};
+  }finally{URL.revokeObjectURL(url);}
+}
+async function stageImage(file,gen){
+  if(!photoDraft||gen!==photoGeneration)return;
+  if(photoDraft.target===null&&photoDraft.entries.length>=3){toast('Maximum three photos.',true);return;}
+  const draft=photoDraft,revision=++draft.revision;
+  const current=()=>gen===photoGeneration&&photoDraft===draft&&draft.revision===revision;
+  draft.processing=true;renderPhotoDraft();
+  let decoded,c;
+  try{
+    if(file.size>30*1024*1024)throw Error('Choose an image smaller than 30 MB.');
+    if(!file.size)throw Error('This photo is empty.');
+    decoded=await decodePhoto(file);
+    if(!current())return;
+    const scale=Math.min(1,1400/Math.max(decoded.width,decoded.height));
+    c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(decoded.width*scale));c.height=Math.max(1,Math.round(decoded.height*scale));
+    const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(decoded.image,0,0,c.width,c.height);
+    let result=c.toDataURL('image/jpeg',.83);
+    for(let q=.72;q>=.24&&result.length>1300000;q-=.12)result=c.toDataURL('image/jpeg',q);
+    if(!result.startsWith('data:image/jpeg;base64,')||result.length>1300000)throw Error('Photo is too large after compression.');
+    if(draft.target===null)draft.entries.push({data:result});else draft.entries[draft.target]={data:result};draft.target=null;
+  }catch(e){if(current())toast(e.message||'Could not read this photo.',true);}
+  finally{
+    if(decoded)decoded.release();
+    if(c){c.width=1;c.height=1;}
+    if(current()){draft.processing=false;renderPhotoDraft();}
+  }
+}
+function saveGearWithPhoto(g,p){if(photoDraft?.processing){toast('Wait for the photo to finish preparing.',true);return;}const payload={...p,id:g.id};if(photoDraft)payload.photos=photoDraft.entries;if(g.id)for(const k of pics.keys())if(k.startsWith(g.id+'|'))pics.delete(k);perform('saveGear',payload);}
+let pickerLoad,pickerAttempt=0,pickerPopup=null;
+function loadPicker(){
+  if(pickerLoad)return pickerLoad;
+  pickerLoad=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');script.src='https:\/\/apis.google.com/js/api.js';
+    script.onload=()=>gapi.load('picker',{callback:resolve,onerror:()=>reject(Error('Google Picker did not load.')),timeout:10000,ontimeout:()=>reject(Error('Google Picker timed out.'))});
+    script.onerror=()=>reject(Error('Google Picker did not load.'));document.head.appendChild(script);
+  }).catch(e=>{pickerLoad=null;throw e;});
+  return pickerLoad;
+}
+function pickerCurrent(gen,attempt){return !!photoDraft&&gen===photoGeneration&&attempt===pickerAttempt&&!!$('pickerConsent');}
+function finishPickerPopup(popup){
+  if(!popup)return;
+  try{popup.close();}catch(_){}
+  if(pickerPopup===popup)pickerPopup=null;
+}
+function launchPickerPopup(url){
+  // Run synchronously inside the authorization link's click event. Browsers
+  // can block new windows opened after an asynchronous Apps Script RPC.
+  let popup=null;
+  try{
+    const w=Math.min(520,screen.availWidth||520),h=Math.min(680,screen.availHeight||680);
+    const left=Math.max(0,Math.round((screen.availWidth-w)/2+(screen.availLeft||0)));
+    const top=Math.max(0,Math.round((screen.availHeight-h)/2+(screen.availTop||0)));
+    popup=window.open('about:blank','_blank','popup=yes,width='+w+',height='+h+',left='+left+',top='+top+',resizable=yes,scrollbars=yes');
+    if(!popup)return null;
+    // Detach the opener before navigating to Google's sign-in origin. Retain
+    // the parent-side handle only for best-effort close; no cross-origin data access.
+    popup.opener=null;
+    popup.location.replace(url);
+    try{popup.focus();}catch(_){}
+    pickerPopup=popup;return popup;
+  }catch(e){finishPickerPopup(popup);return null;}
+}
+function pickerProgress(container,message){
+  container.textContent='';
+  const original=$('drawerLoading');
+  if(original){
+    const waves=original.cloneNode(true);waves.removeAttribute('id');waves.hidden=false;
+    waves.style.padding='12px 0';waves.setAttribute('aria-label',message);
+    container.appendChild(waves);
+  }
+  const p=document.createElement('p');p.className='caption';p.textContent=message;container.appendChild(p);
+}
+async function beginPickerUI(){
+  const gen=photoGeneration,container=$('pickerConsent');
+  if(!photoDraft||!container)return;
+  if(photoDraft.processing){toast('Wait for the photo to finish preparing.',true);return;}
+  const attempt=++pickerAttempt;
+  finishPickerPopup(pickerPopup);
+  pickerProgress(container,'Preparing Google Drive…');
+  try{
+    const a=await rpc('beginDrivePicker',session);
+    if(!pickerCurrent(gen,attempt))return;
+    if(a.ready){
+      await loadPicker();
+      if(!pickerCurrent(gen,attempt))return;
+      container.textContent='';openPicker(a.config,gen,attempt);return;
+    }
+    container.textContent='';
+    const note=document.createElement('p');note.className='caption';
+    note.textContent='Google Drive thumbnail browsing requires read-only access to all files in your Drive. Gear Lending Library downloads only the photo you select. You can use device upload or camera instead.';
+    container.appendChild(note);
+    const link=document.createElement('a');link.href=a.url;link.target='_blank';link.rel='noopener noreferrer';link.className='btn';link.textContent='Authorize Google Drive';
+    container.appendChild(link);
+    link.onclick=e=>{
+      if(!pickerCurrent(gen,attempt)||link.dataset.started){e.preventDefault();return;}
+      const popup=launchPickerPopup(a.url);
+      // Native link opens a new tab if a scripted popup is blocked. The
+      // same session-bound polling works when mobile browsers switch tabs.
+      if(popup)e.preventDefault();
+      link.dataset.started='1';link.setAttribute('aria-disabled','true');link.textContent='Waiting for authorization…';
+      const wait=document.createElement('div');container.appendChild(wait);
+      pickerProgress(wait,'Complete Google authorization, then return here if your browser keeps the window open.');
+      const cancel=document.createElement('button');cancel.type='button';cancel.className='btn ghost';cancel.textContent='Cancel authorization';
+      container.appendChild(cancel);
+      cancel.onclick=()=>{if(pickerCurrent(gen,attempt)){pickerAttempt++;finishPickerPopup(popup);container.textContent='Authorization cancelled. Select Google Drive to try again.';}};
+      pollPicker(a.state,gen,attempt,popup);
+    };
+  }catch(e){if(pickerCurrent(gen,attempt))container.textContent=err(e);}
+}
+async function pollPicker(state,gen,attempt,popup){
+  try{
+    for(let i=0;i<100&&pickerCurrent(gen,attempt);i++){
+      await new Promise(ok=>setTimeout(ok,3000));if(!pickerCurrent(gen,attempt))return;
+      // Never infer success or failure from popup.closed: cross-origin
+      // opener policies may sever the reference during a valid OAuth flow.
+      const r=await rpc('drivePickerStatus',session,state);
+      if(r.pending)continue;if(r.error)throw Error(r.error);
+      if(!pickerCurrent(gen,attempt))return;
+      finishPickerPopup(popup);
+      const container=$('pickerConsent');pickerProgress(container,'Opening Google Drive…');
+      await loadPicker();if(!pickerCurrent(gen,attempt))return;
+      container.textContent='';openPicker(r,gen,attempt);
+      return;
+    }
+    if(pickerCurrent(gen,attempt))throw Error('Drive authorization timed out. Select Google Drive to try again.');
+  }catch(e){if(pickerCurrent(gen,attempt))$('pickerConsent').textContent=err(e);}
+  finally{finishPickerPopup(popup);}
+}
+function openPicker(config,gen,attempt){
+  if(!pickerCurrent(gen,attempt))return;
+  if(!(config.expiresAt>Date.now()+30000)){ $('pickerConsent').textContent='Drive permission expired. Select Google Drive again.';return;}
+  try{
+    const view=new google.picker.DocsView(google.picker.ViewId.DOCS_IMAGES)
+      .setIncludeFolders(true).setSelectFolderEnabled(false).setMimeTypes(PHOTO_MIME_TYPES)
+      .setMode(google.picker.DocsViewMode.GRID);
+    const picker=new google.picker.PickerBuilder().setAppId(config.projectNumber).setDeveloperKey(config.apiKey).setOAuthToken(config.token)
+      .setOrigin(location.origin).setSelectableMimeTypes(PHOTO_MIME_TYPES).setMaxItems(1).addView(view)
+      .setCallback(async result=>{
+        if(!pickerCurrent(gen,attempt)||result.action!==google.picker.Action.PICKED)return;
+        const draft=photoDraft,revision=++draft.revision;
+        const valid=()=>pickerCurrent(gen,attempt)&&photoDraft===draft&&draft.revision===revision;
+        draft.processing=true;renderPhotoDraft();
+        try{
+          const doc=result.docs[0],headers={Authorization:'Bearer '+config.token};
+          if(doc.resourceKey)headers['X-Goog-Drive-Resource-Keys']=doc.id+'/'+doc.resourceKey;
+          const response=await fetch('https:\/\/www.googleapis.com/drive/v3/files/'+encodeURIComponent(doc.id)+'?alt=media&supportsAllDrives=true',{headers});
+          if(response.status===401){
+            try{await rpc('clearDrivePicker',session);}catch(_){}
+            throw Error('Drive permission expired or was revoked. Select Google Drive again.');
+          }
+          if(!response.ok)throw Error('Could not retrieve the selected Drive image.');
+          const blob=await response.blob();
+          if(!valid())return;
+          await stageImage(new File([blob],doc.name||'photo',{type:doc.mimeType||blob.type}),gen);
+          if(pickerCurrent(gen,attempt))$('pickerConsent').textContent='';
+        }catch(e){if(valid())toast(err(e),true);}
+        finally{if(valid()){draft.processing=false;renderPhotoDraft();}}
+      }).build();
+    picker.setVisible(true);
+  }catch(e){if(pickerCurrent(gen,attempt))toast(err(e),true);}
+}
+
+boot();
