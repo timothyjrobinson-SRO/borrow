@@ -37,7 +37,7 @@ assert.equal(run("all_('Blackouts').length"),before+1);
 const front=fs.readFileSync('Scripts.html','utf8');
 function extract(name){const start=front.indexOf('function '+name+'(');assert(start>=0);let end=front.indexOf('\nfunction ',start+1);if(end<0)end=front.length;return front.slice(start,end);}
 const fctx=vm.createContext({console,Date,Intl,Number,Math,Set,Array,Object,String,esc:String,btn:()=>'',eligible:()=>true});
-vm.runInContext(['blankFilters','switchView','dayNumber','addDate','torontoDate','returnDate','itemQty','usableQty','dateCounts','cooldownConflict','dateStatus','rangeCapacity','available','requestRangeValid','dateField','filtered','calendar'].map(extract).join('\n'),fctx);
+vm.runInContext(['blankFilters','switchView','dayNumber','addDate','torontoDate','returnDate','itemQty','usableQty','dateCounts','cooldownConflict','dateStatus','rangeCapacity','available','requestRangeValid','dateField','pendingConflict','filtered','calendar'].map(extract).join('\n'),fctx);
 const ui=expr=>vm.runInContext(expr,fctx);
 ui(`let view='Catalogue',filter=blankFilters(),viewFilters={},requestDates={start:'',end:''};let month=new Date(2027,6,1);const own=g=>g.ownerId===data.me.id;
 let g={id:'G',ownerId:'O',status:'Available',product:'Tent',manufacturer:'SRO',description:'',centres:[],condition:'Good',access:'All'};

@@ -350,3 +350,27 @@ body:has(#app:not([hidden]) #homeImpact) .home-hero-wave{display:block;position:
  .home-impact-values strong{font-size:clamp(25px,8vw,34px)}
  .home-impact-values span{font-size:12px}
 }
+
+/* Shared borrowing dates and basket */
+.trip-context{display:grid;gap:12px;margin-bottom:16px}
+.trip-context h3,.basket-owner h3,.trip-confirmation h3{font:600 17px var(--head);margin:0}
+.trip-context p{margin:0}
+.trip-form{display:grid;grid-template-columns:repeat(2,minmax(0,208px)) auto;align-items:center;gap:12px;max-width:720px}
+.trip-form .btn{min-height:48px;white-space:normal;align-self:end}
+.trip-form label.f{min-width:0}
+.trip-form input{min-width:0;max-width:100%}
+.home-trip-form{margin:0 0 16px}
+.home-trip-form label.f>span{border-radius:3px}
+.home-trip-form .btn{font:600 16px var(--head)}
+.basket-owner{display:grid;gap:12px}
+.basket-owner p{margin:0}
+.basket-item{display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.trip-conflict{color:var(--danger);font-weight:600}
+.trip-confirmation{display:grid;gap:12px;margin-bottom:24px}
+.trip-confirmation p,.trip-confirmation ul{margin:0}
+@media(max-width:760px){
+ .trip-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .trip-form .btn{grid-column:1/-1}
+ .trip-form input{font-size:16px;padding-inline:8px}
+}
+@media(max-width:420px){.trip-form input[type=date]{font-size:16px;padding-inline:6px}}

@@ -69,7 +69,7 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  await p.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();await checkVersion(p);await checkHome(p,true);assert(!p.url().includes('login='),'code is gone from the address');
  if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/dashboard.png'});
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll');
- await p.getByRole('button',{name:'Browse gear',exact:true}).click();assert(!await p.locator('#homeImpact').count(),'hero is only on the home page');await p.getByText('Tent <b>').first().waitFor();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();if(shots)await p.screenshot({path:shots+'/catalogue.png'});
+ await p.getByRole('button',{name:'Browse all gear',exact:true}).click();assert(!await p.locator('#homeImpact').count(),'hero is only on the home page');await p.getByText('Tent <b>').first().waitFor();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();if(shots)await p.screenshot({path:shots+'/catalogue.png'});
  // reload stays signed in, then offline
  await p.reload();await p.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();
  await p.evaluate(()=>navigator.serviceWorker.ready);await p.waitForTimeout(500);
@@ -88,6 +88,23 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  await d.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();await checkVersion(d);await checkHome(d,false);await d.waitForTimeout(500);assert(w.isClosed(),'the sign-in window closes itself');
  if(shots)await d.screenshot({path:shots+'/desktop.png'});
  assert(!(await d.content()).includes('Secret stove'),'guest cannot see private gear');
+ // Guest borrows by trip dates; the actual mocked Apps Script receives the batch.
+ const [start,end]=await d.evaluate(()=>[data.earliestPickup,addDate(data.earliestPickup,2)]);
+ await d.locator('#homeTripForm input[name=start]').fill(start);
+ await d.locator('#homeTripForm input[name=end]').fill(end);
+ await d.locator('#homeTripForm').getByRole('button',{name:'Find available gear'}).click();
+ await d.getByText('Available for your dates',{exact:true}).waitFor();
+ assert.equal(await d.locator('#catalogueTripForm input[name=start]').inputValue(),start);
+ await d.getByRole('button',{name:'Add to basket'}).click();
+ await d.getByRole('button',{name:'View basket (1)',exact:true}).click();
+ await d.locator('#basketForm input[name=qty_T]').fill('2');
+ await d.locator('#basketForm select[name=centre_T]').selectOption('Hamilton');
+ await d.locator('#basketForm textarea[name=purpose]').fill('Guest test trip');
+ await d.getByRole('button',{name:'Submit borrowing requests'}).click();
+ await d.getByRole('heading',{name:'Borrowing requests submitted'}).waitFor();
+ assert(await d.locator('.trip-confirmation').textContent().then(t=>t.includes('Olive Owner')&&t.includes(start)));
+ assert(vm.runInContext("all_('Reservations').some(r=>r.gearId==='T'&&r.quantity===2&&r.status==='Pending'&&r.preferredCentre==='Hamilton')",ctx));
+
  const bugs=await desk.newPage();watch(bugs);await bugs.goto(base+'?feedback=1');await bugs.getByText('restricted to active core members',{exact:false}).waitFor();
  // expired session goes back to sign-in with a message
  for(const k in cache)delete cache[k];await d.reload();await d.getByText('Sign-in expired').first().waitFor();await d.getByText('Sign in with Google').waitFor();
