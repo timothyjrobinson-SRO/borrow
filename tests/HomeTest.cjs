@@ -1,0 +1,35 @@
+/* Verify the home screen's role-aware actions and aggregate-only, session-scoped statistics without Google. */
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+process.chdir(path.join(__dirname,'..'));
+const elements={}, get=id=>elements[id]||(elements[id]={dataset:{},isConnected:true});
+let requests=[],pending;
+const ctx=vm.createContext({INITIAL:{url:'https://example.test/'},APP_VERSION:'test',savedAt:0,installRow:()=>'',store:{get:()=>'',set(){},remove(){}},savedCopy:{get:()=>null,set(){}},STORE:'',window:{addEventListener(){}},console,Intl,Date,document:{getElementById:get,addEventListener:()=>{}},rpc:(...args)=>{requests.push(args);return new Promise((resolve,reject)=>pending={resolve,reject});}});
+vm.runInContext(fs.readFileSync('js/analytics.js','utf8'),ctx);
+vm.runInContext(fs.readFileSync('js/app.js','utf8').replace(/\nboot\(\);\s*$/,''),ctx);
+const run=s=>vm.runInContext(s,ctx);
+const report={inventory:{units:84},community:{activeMembers:26},totals:{loans:38,unitDays:215}};
+(async()=>{
+ run("session='s1';view='Dashboard';data={me:{name:'Test Member',role:'Admin',status:'Active'},gear:[],reservations:[],settings:{agreementVersion:'1'},today:'2026-12-30'};pickerProgress=(el)=>{el.innerHTML='loading'};content=()=>{};");
+ assert(run('homeImpactScreen()').includes('View community impact'));
+ assert(run('homeImpactValues(null)').includes('—'));
+ let promise=run('render();');await promise;
+ assert.equal(get('homeSecondary').dataset.id,'My equipment');
+ assert(get('topActions').innerHTML.includes('Account menu'));
+ assert(get('topActions').innerHTML.includes('Sign out'));
+ assert.equal(requests[0][0],'analytics');assert.equal(requests[0][1],'s1');assert.equal(requests[0][2],'community');
+ assert.equal(requests[0][3].from,'');assert.equal(requests[0][3].to,'');
+ pending.resolve(report);await new Promise(resolve=>setImmediate(resolve));
+ for(const value of ['84','26','38','215'])assert(get('homeImpactContent').innerHTML.includes('>'+value+'</strong>'));
+ run("data.me.role='Guest';render();");
+ assert.equal(get('homeSecondary').dataset.id,'My reservations');
+ pending.reject(new Error('network error'));await new Promise(resolve=>setImmediate(resolve));
+ assert(get('homeImpactContent').innerHTML.includes('temporarily unavailable'));
+ run("savedAt=1;render()");assert(get('homeImpactContent').innerHTML.includes('available online'));
+ assert.equal(requests.length,2,'offline home does not call analytics');
+ run("savedAt=0;render();session='s2';");
+ const old=get('homeImpactContent').innerHTML;pending.resolve(report);await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(get('homeImpactContent').innerHTML,old,'late response from other session is ignored');
+ assert(fs.readFileSync('sw.js','utf8').includes("'images/home-hero.webp'"));
+ assert(fs.existsSync('images/home-hero.webp'));
+ console.log('PASS: role-appropriate home actions, current community aggregates, offline/failure handling, session guard, offline hero asset.');
+})().catch(e=>{console.error(e);process.exit(1)});

@@ -1,3 +1,26 @@
+// Home uses exactly the same authorized aggregate report as Community impact.
+function homeImpactMetrics(r){
+ return [[r?.inventory?.units,'Pieces of gear shared'],[r?.community?.activeMembers,'Community members'],[r?.totals?.loans,'Completed loans'],[r?.totals?.unitDays,'Gear-days shared']];
+}
+function homeImpactValues(r){
+ const fmt=new Intl.NumberFormat('en-CA');
+ return '<ul class="home-impact-values">'+homeImpactMetrics(r).map(([n,label])=>'<li><strong>'+esc(n==null?'—':fmt.format(n))+'</strong><span>'+esc(label)+'</span></li>').join('')+'</ul>';
+}
+function homeImpactScreen(){
+ return '<section id="homeImpact" class="home-impact" aria-label="Community impact"><div id="homeImpactContent" aria-live="polite">'+homeImpactValues(null)+'</div>'+btn('View community impact','tab','Community impact','ghost')+'</section>';
+}
+async function fetchHomeImpact(){
+ const holder=$('homeImpactContent'),requestSession=session;
+ if(!holder)return;
+ const current=()=>holder.isConnected&&$('homeImpactContent')===holder&&view==='Dashboard'&&session===requestSession;
+ const unavailable=message=>{holder.innerHTML=homeImpactValues(null)+'<p class="caption home-impact-note">'+esc(message)+'</p>';};
+ if(savedAt||!requestSession){unavailable('Community statistics are available online.');return;}
+ pickerProgress(holder,'Loading community statistics…');
+ try{
+  const r=await rpc('analytics',requestSession,'community',{from:'',to:''});
+  if(current())holder.innerHTML=homeImpactValues(r);
+ }catch(e){if(current())unavailable('Community statistics are temporarily unavailable.');}
+}
 let reportState={community:{filters:{from:'',to:''}},core:{filters:{from:'',to:'',owner:'',item:'',category:'',borrower:''}}},reportRequest=0;
 function reportKind(){return view==='Community impact'?'community':'core';}
 function reportTile(n,label){return '<div class="stat"><span class="n">'+esc(n??'—')+'</span><span class="l">'+esc(label)+'</span></div>';}

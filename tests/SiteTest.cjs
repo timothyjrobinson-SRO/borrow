@@ -37,7 +37,7 @@ vm.runInContext("invite_(memory.Members[0],'new@example.com','Guest')",ctx);asse
 console.log('PASS: only listed calls, sessions required, sign-in codes work once and only in the browser that asked, old address and emails switch together.');
 // ---- the page
 (async()=>{
- const type={html:'text/html',js:'application/javascript',css:'text/css',png:'image/png',webmanifest:'application/manifest+json'};
+ const type={html:'text/html',js:'application/javascript',css:'text/css',png:'image/png',webp:'image/webp',webmanifest:'application/manifest+json'};
  const srv=require('http').createServer((q,r)=>{let f=new URL(q.url,'http://x').pathname.slice(1)||'index.html';if(!fs.existsSync(f)){r.writeHead(404);return r.end();}r.writeHead(200,{'content-type':type[f.split('.').pop()]||'text/plain'});r.end(fs.readFileSync(f));}).listen(0);
  const port=srv.address().port,base='http://localhost:'+port+'/';let down=false,calls=[];
  const browser=await chromium.launch({args:['--no-sandbox']});
@@ -46,7 +46,17 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
    if(u.href.startsWith(EXEC)){if(down)return r.abort();if(r.request().method()==='POST'){calls.push(JSON.parse(r.request().postData()).call);return r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:ctx.doPost({postData:{contents:r.request().postData()}}).t});}return r.fulfill({contentType:'text/html; charset=utf-8',body:get(Object.fromEntries(u.searchParams)).replaceAll(SITE,base)});}
    if(u.host==='accounts.google.com')return r.fulfill({contentType:'text/html',body:'<a id=ok href="'+EXEC+'?code=x&state='+u.searchParams.get('state')+'">ok</a>'});
    return r.abort();});return c;};
- const checkVersion=async p=>{const v=p.locator('#appVersion');await v.waitFor();assert.equal(await v.textContent(),'v'+VERSION);assert(await v.evaluate(el=>{const r=el.getBoundingClientRect(),h=el.closest('header').getBoundingClientRect(),b=el.closest('header').querySelector('.brand h1').getBoundingClientRect();return r.right<=h.right&&h.right-r.right<=24&&r.top>=h.top&&r.top-h.top<=24&&r.left>=b.right&&document.documentElement.scrollWidth<=innerWidth;}),'version is at the top right without overlapping the title');};
+ const checkVersion=async p=>{const v=p.locator('#appVersion');await v.waitFor();assert.equal(await v.textContent(),'v'+VERSION);assert(await v.evaluate(el=>{const r=el.getBoundingClientRect(),h=el.closest('header').getBoundingClientRect(),b=el.closest('header').querySelector(document.getElementById('homeImpact')?'.home-brand-label':'.brand h1').getBoundingClientRect();return r.right<=h.right&&h.right-r.right<=24&&r.top>=h.top&&r.top-h.top<=40&&r.left>=b.right&&document.documentElement.scrollWidth<=innerWidth;}),'version is at the top right without overlapping the title');};
+ const checkHome=async(p,core)=>{
+  await p.getByRole('heading',{name:'Gear lending library',exact:true}).waitFor();
+  await p.locator('#homeImpact .home-impact-values').waitFor();
+  assert.deepEqual(await p.locator('#homeImpact .home-impact-values strong').allTextContents(),['2','2','0','0'],'live public aggregates, not private gear');
+  assert.equal(await p.locator('#homeSecondary').textContent(),core?'My equipment':'My reservations');
+  assert(await p.locator('.top').evaluate(el=>getComputedStyle(el).backgroundImage.includes('home-hero.webp')),'original hero asset is used');
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'homepage has no sideways scroll');
+  await p.getByLabel('Account menu').click();await p.getByRole('button',{name:'Sign out'}).waitFor();await p.keyboard.press('Escape');
+  assert(!await p.locator('#homeAccount').evaluate(el=>el.open),'Escape closes the account menu');
+ };
  const watch=p=>p.on('pageerror',e=>{console.error('PAGE ERROR',e);process.exitCode=1;});
  try{
  // phone, same page
@@ -56,15 +66,15 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  await p.getByText('Install the app').click();await p.getByText('Add to Home Screen').waitFor();if(shots)await p.waitForTimeout(400),await p.screenshot({path:shots+'/install.png'});
  await p.locator('#dClose').click();
  await p.getByText('Sign in with Google').click();await p.locator('#ok').click();await p.getByText('Continue',{exact:true}).waitFor();if(shots)await p.screenshot({path:shots+'/continue.png'});await p.getByText('Continue',{exact:true}).click();
- await p.getByRole('heading',{name:'Dashboard'}).waitFor();await checkVersion(p);assert(!p.url().includes('login='),'code is gone from the address');
+ await p.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();await checkVersion(p);await checkHome(p,true);assert(!p.url().includes('login='),'code is gone from the address');
  if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/dashboard.png'});
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll');
- await p.locator('.mobile-nav').getByText('Gear').click();await p.getByText('Tent <b>').first().waitFor();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();if(shots)await p.screenshot({path:shots+'/catalogue.png'});
+ await p.getByRole('button',{name:'Browse gear',exact:true}).click();assert(!await p.locator('#homeImpact').count(),'hero is only on the home page');await p.getByText('Tent <b>').first().waitFor();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();if(shots)await p.screenshot({path:shots+'/catalogue.png'});
  // reload stays signed in, then offline
- await p.reload();await p.getByRole('heading',{name:'Dashboard'}).waitFor();
+ await p.reload();await p.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();
  await p.evaluate(()=>navigator.serviceWorker.ready);await p.waitForTimeout(500);
  srv.close();srv.closeAllConnections();down=true;await phone.setOffline(true);await p.reload();
- await p.getByText("You're offline.",{exact:false}).first().waitFor();if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/offline.png'});
+ await p.getByText("You're offline.",{exact:false}).first().waitFor();await p.getByText('Community statistics are available online.').waitFor();if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/offline.png'});
  await p.locator('.mobile-nav').getByText('Gear').click();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();
  await p.evaluate(()=>perform('profile',{}));assert((await p.locator('#toast').textContent()).includes("You're offline"));
  srv.listen(port);down=false;await phone.setOffline(false);await p.getByText("Saved copy from",{exact:false}).waitFor({state:'detached'});
@@ -75,7 +85,7 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  // computer, small window, guest account; board in a second tab
  who='guest';const desk=await make({viewport:{width:1280,height:800}}),d=await desk.newPage();watch(d);await d.goto(base+'?feedback=0');
  const [w]=await Promise.all([desk.waitForEvent('page'),d.getByText('Sign in with Google').click()]);await w.locator('#ok').click();await w.getByText('Continue',{exact:true}).click();
- await d.getByRole('heading',{name:'Dashboard'}).waitFor();await checkVersion(d);await d.waitForTimeout(500);assert(w.isClosed(),'the sign-in window closes itself');
+ await d.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();await checkVersion(d);await checkHome(d,false);await d.waitForTimeout(500);assert(w.isClosed(),'the sign-in window closes itself');
  if(shots)await d.screenshot({path:shots+'/desktop.png'});
  assert(!(await d.content()).includes('Secret stove'),'guest cannot see private gear');
  const bugs=await desk.newPage();watch(bugs);await bugs.goto(base+'?feedback=1');await bugs.getByText('restricted to active core members',{exact:false}).waitFor();
