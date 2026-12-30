@@ -3,6 +3,7 @@
 const fs=require('fs'),vm=require('vm'),path=require('path'),crypto=require('crypto'),assert=require('assert');
 const {chromium}=require('playwright');
 process.chdir(path.join(__dirname,'..'));const shots=process.argv[2];
+const VERSION=/APP_VERSION = '([^']+)'/.exec(fs.readFileSync('js/config.js','utf8'))[1];
 const EXEC=/SCRIPT_URL = '([^']+)'/.exec(fs.readFileSync('js/config.js','utf8'))[1],SITE='https://borrow.splitrockoutdoors.ca/';
 const cache={},mail=[],props={OAUTH_CLIENT_ID:'c',OAUTH_CLIENT_SECRET:'s',WEB_APP_URL:EXEC,ADMIN_EMAIL:'owner@example.com'};let who='owner';
 const html=t=>({t,setTitle(){return this},addMetaTag(){return this}});
@@ -45,16 +46,17 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
    if(u.href.startsWith(EXEC)){if(down)return r.abort();if(r.request().method()==='POST'){calls.push(JSON.parse(r.request().postData()).call);return r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:ctx.doPost({postData:{contents:r.request().postData()}}).t});}return r.fulfill({contentType:'text/html; charset=utf-8',body:get(Object.fromEntries(u.searchParams)).replaceAll(SITE,base)});}
    if(u.host==='accounts.google.com')return r.fulfill({contentType:'text/html',body:'<a id=ok href="'+EXEC+'?code=x&state='+u.searchParams.get('state')+'">ok</a>'});
    return r.abort();});return c;};
+ const checkVersion=async p=>{const v=p.locator('#appVersion');await v.waitFor();assert.equal(await v.textContent(),'v'+VERSION);assert(await v.evaluate(el=>{const r=el.getBoundingClientRect(),h=el.closest('header').getBoundingClientRect(),b=el.closest('header').querySelector('.brand h1').getBoundingClientRect();return r.right<=h.right&&h.right-r.right<=24&&r.top>=h.top&&r.top-h.top<=24&&r.left>=b.right&&document.documentElement.scrollWidth<=innerWidth;}),'version is at the top right without overlapping the title');};
  const watch=p=>p.on('pageerror',e=>{console.error('PAGE ERROR',e);process.exitCode=1;});
  try{
  // phone, same page
  const phone=await make({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605 Version/18.0 Mobile Safari/604'});
  const p=await phone.newPage();watch(p);await p.goto(base);
- await p.getByText('Sign in with Google').waitFor();if(shots)await p.screenshot({path:shots+'/signin.png'});
+ await p.getByText('Sign in with Google').waitFor();await checkVersion(p);if(shots)await p.screenshot({path:shots+'/signin.png'});
  await p.getByText('Install the app').click();await p.getByText('Add to Home Screen').waitFor();if(shots)await p.waitForTimeout(400),await p.screenshot({path:shots+'/install.png'});
  await p.locator('#dClose').click();
  await p.getByText('Sign in with Google').click();await p.locator('#ok').click();await p.getByText('Continue',{exact:true}).waitFor();if(shots)await p.screenshot({path:shots+'/continue.png'});await p.getByText('Continue',{exact:true}).click();
- await p.getByRole('heading',{name:'Dashboard'}).waitFor();assert(!p.url().includes('login='),'code is gone from the address');
+ await p.getByRole('heading',{name:'Dashboard'}).waitFor();await checkVersion(p);assert(!p.url().includes('login='),'code is gone from the address');
  if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/dashboard.png'});
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll');
  await p.locator('.mobile-nav').getByText('Gear').click();await p.getByText('Tent <b>').first().waitFor();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();if(shots)await p.screenshot({path:shots+'/catalogue.png'});
@@ -73,7 +75,7 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  // computer, small window, guest account; board in a second tab
  who='guest';const desk=await make({viewport:{width:1280,height:800}}),d=await desk.newPage();watch(d);await d.goto(base+'?feedback=0');
  const [w]=await Promise.all([desk.waitForEvent('page'),d.getByText('Sign in with Google').click()]);await w.locator('#ok').click();await w.getByText('Continue',{exact:true}).click();
- await d.getByRole('heading',{name:'Dashboard'}).waitFor();await d.waitForTimeout(500);assert(w.isClosed(),'the sign-in window closes itself');
+ await d.getByRole('heading',{name:'Dashboard'}).waitFor();await checkVersion(d);await d.waitForTimeout(500);assert(w.isClosed(),'the sign-in window closes itself');
  if(shots)await d.screenshot({path:shots+'/desktop.png'});
  assert(!(await d.content()).includes('Secret stove'),'guest cannot see private gear');
  const bugs=await desk.newPage();watch(bugs);await bugs.goto(base+'?feedback=1');await bugs.getByText('restricted to active core members',{exact:false}).waitFor();

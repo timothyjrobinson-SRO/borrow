@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
-<header class="top"><div class="brand"><img src="icons/logo.png?v=2" alt="SRO Gear Lending Library logo" onerror="this.style.visibility='hidden'"><div><h1>SRO Gear Lending Library</h1><p>Equipment sharing by arrangement</p></div></div><div class="actions" id="topActions"></div></header>
+<header class="top"><div class="brand"><img src="icons/logo.png?v=2" alt="SRO Gear Lending Library logo" onerror="this.style.visibility='hidden'"><div><h1>SRO Gear Lending Library</h1><p>Equipment sharing by arrangement</p></div></div><div class="actions" id="topActions"></div><span id="appVersion" class="app-version"></span></header>
 <main>
 <div id="loading" class="sro-loader" role="status" aria-label="Loading">
     <svg viewBox="0 0 132 44" aria-hidden="true"><path class="lw" d="M-4,12 q11,-8 22,0 t22,0 t22,0 t22,0 t22,0 t22,0 t22,0 t22,0"/><path class="lw b" d="M-4,24 q11,-8 22,0 t22,0 t22,0 t22,0 t22,0 t22,0 t22,0 t22,0"/><path class="lw c" d="M-4,36 q11,-8 22,0 t22,0 t22,0 t22,0 t22,0 t22,0 t22,0 t22,0"/></svg>
@@ -30,6 +30,7 @@
 <div id="toast" role="status"></div>
 <!-- Order matters: settings, connection, install and offline first, then the app itself. -->
 <script src="js/config.js"></script>
+<script>document.getElementById("appVersion").textContent = "v" + APP_VERSION;</script>
 <script src="js/connection.js"></script>
 <script src="js/install.js"></script>
 <script src="js/analytics.js"></script>
