@@ -80,6 +80,7 @@ Changes to borrowing rules, permissions, the agreement or the Sheet's columns ne
 - Reservation dates are plain `YYYY-MM-DD` text, and times are shown in Toronto time.
 
 **The page**
+- This app has its own logo: the pink gear over water in `icons/`. Use it instead of the round SRO logo the style guide mentions. If an icon changes, raise the `?v=` number where it's used, so browsers fetch the new one.
 - Keep it working at 390 px wide, with no sideways scrolling, and by keyboard.
 - If you add or rename a file that `index.html` uses, add it to `FILES` in `sw.js`, or the app won't open offline.
 - `sw.js` always tries the newest files first. Don't change it to use saved files first, or members will get stuck on old versions.
