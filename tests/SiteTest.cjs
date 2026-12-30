@@ -69,6 +69,14 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  await p.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();await checkVersion(p);await checkHome(p,true);assert(!p.url().includes('login='),'code is gone from the address');
  if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/dashboard.png'});
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll');
+ // v1.11: Add equipment offers the planner gear shed, in a large window that closes back to the panel.
+ await p.locator('#homeSecondary').click();await p.getByRole('button',{name:'Add equipment'}).first().click();
+ const shedBtn=p.getByRole('button',{name:'Open Personal gear shed'});await shedBtn.waitFor();if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/add-gear.png'});
+ await shedBtn.click();const sd=p.locator('dialog.shed-dialog');await sd.waitFor();assert.equal(await sd.locator('iframe').getAttribute('src'),'https://planner.splitrockoutdoors.ca/#/shed-pick');
+ await p.evaluate(()=>window.postMessage({sroShed:'done',count:3},'*'));await p.waitForTimeout(200);assert(await sd.count(),'messages from anywhere but the planner are ignored');
+ if(shots)await p.screenshot({path:shots+'/shed-window.png'});
+ await sd.evaluate(d=>d.dispatchEvent(new Event('cancel',{cancelable:true})));await sd.waitFor({state:'detached'});assert(await p.locator('#drawer.on').count(),'the Add equipment panel stays open');
+ await p.locator('#drawer [data-act="close"]').first().click();await p.goto(base);await p.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();
  await p.getByRole('button',{name:'Browse gear',exact:true}).click();assert(!await p.locator('#homeImpact').count(),'hero is only on the home page');await p.getByText('Tent <b>').first().waitFor();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();if(shots)await p.screenshot({path:shots+'/catalogue.png'});
  // reload stays signed in, then offline
  await p.reload();await p.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();
