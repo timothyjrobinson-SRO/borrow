@@ -84,9 +84,9 @@ function runReminders_(){return lock_(()=>{assertSchema_();return reminders_();}
 
 /** Existing schema 17 -> 18. Run once from the editor, not from the web app. */
 function schemaVersion_(){return Number(all_('Settings').find(r=>r.key==='schemaVersion')?.value||0);}
-function assertSchema_(){assert_(schemaVersion_()===SCHEMA_VERSION,'Gear Lending Library database needs the v1.8 migration. Contact the administrator.');}
+function assertSchema_(){assert_(schemaVersion_()===SCHEMA_VERSION,'Gear Lending Library database needs a migration (now schema '+SCHEMA_VERSION+'). Contact the administrator.');}
 function migrateToV18_(){return lock_(()=>{
- const ss=db_(),version=schemaVersion_();
+ const ss=db_(),version=schemaVersion_(),SCHEMA=schemaWithout_(V19_COLUMNS);
  assert_([17,18].includes(version),'Expected schema 17 or 18. Stop and check your backup.');
  for(const [name,h] of Object.entries(SCHEMA)){
   const sh=ss.getSheetByName(name);assert_(sh,'Missing sheet: '+name);
@@ -106,4 +106,25 @@ function migrateToV18_(){return lock_(()=>{
  SpreadsheetApp.flush();
  write_('Settings',{key:'schemaVersion',value:18,description:'Gear Lending Library database schema'});
  SpreadsheetApp.flush();console.log('SUCCESS: schema 18; existing photos remain covers.');return 'SUCCESS: schema version 18';
+});}
+
+/** Existing schema 18 -> 19: adds Inventory.plannerLink at the end. Run once from the editor, after copying the Sheet. Safe to run again. */
+function migrateToV19_(){return lock_(()=>{
+ const ss=db_(),version=schemaVersion_();
+ assert_([18,19].includes(version),'Expected schema 18 or 19. Stop and check your backup.');
+ const sh=ss.getSheetByName('Inventory');assert_(sh,'Missing sheet: Inventory');
+ const h=SCHEMA.Inventory,original=h.length-V19_COLUMNS.Inventory.length,count=Math.min(h.length,sh.getMaxColumns()-1);
+ assert_(count>=original,'Missing original columns: Inventory');
+ const headers=sh.getRange(5,2,1,count).getValues()[0];
+ assert_(h.slice(0,original).every((v,i)=>v===headers[i]),'Original header mismatch: Inventory');
+ const n=Math.max(0,sh.getLastRow()-5);
+ for(let i=original;i<h.length;i++){
+  assert_(!headers[i]||headers[i]===h[i],'Unexpected new header: '+h[i]);
+  if(!headers[i]&&i<count&&n){const r=sh.getRange(6,i+2,n,1);assert_(r.getValues().every(x=>x[0]==='')&&r.getFormulas().every(x=>!x[0]),'New column would overwrite data: '+h[i]);}
+ }
+ const need=h.length+1-sh.getMaxColumns();if(need>0)sh.insertColumnsAfter(sh.getMaxColumns(),need);
+ for(let i=original;i<h.length;i++)sh.getRange(5,i+2).setValue(h[i]);
+ SpreadsheetApp.flush();
+ write_('Settings',{key:'schemaVersion',value:19,description:'Gear Lending Library database schema'});
+ SpreadsheetApp.flush();console.log('SUCCESS: schema 19; Inventory has plannerLink.');return 'SUCCESS: schema version 19';
 });}
