@@ -34,8 +34,8 @@ assert.throws(()=>run('migrateToV18_()'),/Original header mismatch/);assert.equa
 sheets['Loan History'].rows[4][2]=schema['Loan History'][1];
 const sh=sheets.Inventory;sh.insertColumnsAfter(sh.cols,1);sh.rows[5][sh.cols-1]='Unrelated data';
 assert.throws(()=>run('migrateToV18_()'),/overwrite data/);sh.rows[5][sh.cols-1]='';
-assert.equal(run('migrateToV18_()'),'SUCCESS: schema version 18');assert.equal(run('schemaVersion_()'),18);assert.throws(()=>run('assertSchema_()'),/migration/);
-assert.equal(run('migrateToV19_()'),'SUCCESS: schema version 19');assert.equal(run('schemaVersion_()'),19);run('assertSchema_()');assert.equal(run("find_('Inventory','G').plannerLink"),'');
+assert.equal(run('migrateToV18_()'),'SUCCESS: schema version 18');assert.equal(run('schemaVersion_()'),18);
+run('assertSchema_()');assert.equal(run('schemaVersion_()'),19,'schema 18 moves to 19 by itself on the first request');assert.equal(run('migrateToV19_()'),'SUCCESS: schema version 19');assert.equal(run("find_('Inventory','G').plannerLink"),'');
 assert.equal(run("find_('Inventory','G').quantity"),6);
 assert.equal(run("find_('Inventory','G').photoId"),'PHOTO');
 assert.equal(run("find_('Reservations','R').quantity"),2);
@@ -48,4 +48,4 @@ const initial=JSON.parse(before);
 for(const [name,rows] of Object.entries(initial))for(let i=0;i<rows.length;i++){if(name==='Settings'&&i===6)continue;assert.deepEqual(sheets[name].rows[i].slice(0,rows[i].length),rows[i],name+' row '+i);}
 run("write_('Reservations',{...find_('Reservations','R'),returnHandoverNotes:'New instructions',extensionEnd:'2027-01-06',extensionStatus:'Pending'})");run("write_('Inventory',{...find_('Inventory','G'),photoId2:'SECOND',photoId3:'THIRD'})");
 run("write_('Inventory',{...find_('Inventory','G'),plannerLink:'p1/i1'})");run('migrateToV19_()');assert.equal(run("find_('Inventory','G').plannerLink"),'p1/i1');assert.equal(run("find_('Reservations','R').returnHandoverNotes"),'New instructions');assert.equal(run("find_('Reservations','R').extensionStatus"),'Pending');
-assert.equal(run("find_('Inventory','G').photoId2"),'SECOND');assert.equal(run("find_('Inventory','G').photoId3"),'THIRD');console.log('PASS: schema 17 to 18 to 19, no overwrite on mismatch, original data, photo cover and new photos retained, rerun safe.');
+assert.equal(run("find_('Inventory','G').photoId2"),'SECOND');assert.equal(run("find_('Inventory','G').photoId3"),'THIRD');console.log('PASS: schema 17 to 18 to 19 (19 by itself), no overwrite on mismatch, original data, photo cover and new photos retained, rerun safe.');
