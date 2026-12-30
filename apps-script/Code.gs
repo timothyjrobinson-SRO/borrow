@@ -108,6 +108,8 @@ function migrateToV18_(){return lock_(()=>{
  SpreadsheetApp.flush();console.log('SUCCESS: schema 18; existing photos remain covers.');return 'SUCCESS: schema version 18';
 });}
 
+/** The one to pick in the editor's function list (names ending in _ don't show there). Runs migrateToV19_ below. */
+function runMigrationV19(){return migrateToV19_();}
 /** Existing schema 18 -> 19: adds Inventory.plannerLink at the end. Run once from the editor, after copying the Sheet. Safe to run again. */
 function migrateToV19_(){return lock_(()=>{
  const ss=db_(),version=schemaVersion_();
