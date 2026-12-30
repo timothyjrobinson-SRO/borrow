@@ -1,6 +1,6 @@
 # Instructions for AI assistants
 
-This is the SRO Gear Lending Library: a private app where Split Rock Outdoors members lend each other gear. Bill owns it and is its administrator. Read this whole file before changing anything.
+This is the SRO Gear Lending Library: a private app where Split Rock Outdoors members lend each other gear. Bill owns it and is its administrator. Bill and Tim both work on it, each with their own AI assistant. Read this whole file before changing anything.
 
 It moved here from a Google Apps Script web app (v1.8.1). Real members use it, and their data is live.
 
@@ -41,6 +41,21 @@ So whenever you change anything in `apps-script/`:
 1. Tell Bill exactly which files to paste, and give him those steps.
 2. If the page needs the new script, have him deploy the script first, then publish the page.
 3. Keep the script working with the page that is already live, because the two never change at the same moment.
+
+## Two people, two assistants
+
+Someone else may have changed the project since your last session, so:
+
+1. **Start from the newest `main`** every time. Never work from files in an earlier chat.
+2. **Look at the open pull requests** first. If one touches the same files, tell the person you're working for before you start.
+3. **Make each change on its own branch, with a pull request.** Don't push straight to `main`, because that publishes at once. Keep each pull request to one change.
+4. **Say in the pull request** what changed, what you tested, and either "Script files to paste: …" or "No script changes".
+5. **Just before merging,** bring in the newest `main` again, set `APP_VERSION` one above what is there now, and rerun the tests. If both sides changed the same lines, keep both changes. If you can't, ask.
+6. **Never undo or rewrite the other person's work** without asking. Never force-push.
+
+**The script has one source: `apps-script/` on `main`.** Only Bill pastes and deploys it, from `main`, after merging. Nobody edits it only in the Apps Script editor, or the next paste will wipe out that change. If it was edited there, copy the change back here first.
+
+Changes to borrowing rules, permissions, the agreement or the Sheet's columns need Bill's yes, whoever asks for them.
 
 ## Before you change something
 
@@ -84,10 +99,10 @@ Run them before you publish, and add a check for whatever you changed. If you ca
 
 ## When you finish
 
-Tell Bill, in plain language:
+Tell the person you're working for, in plain language:
 
 1. What changed, and the new version number.
-2. Whether he has to paste anything into Apps Script, and which files.
-3. What you tested, and what he should try himself.
+2. Whether Bill has to paste anything into Apps Script, and which files.
+3. What you tested, and what they should try themselves.
 
 Work on one request at a time, and keep changes small enough to undo. If something goes wrong after publishing, undo the last commit on GitHub (`git revert`), and tell Bill if the script needs to go back too.
