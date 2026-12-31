@@ -67,13 +67,27 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  const watch=p=>p.on('pageerror',e=>{console.error('PAGE ERROR',e);process.exitCode=1;});
  try{
  // phone, same page
- const phone=await make({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605 Version/18.0 Mobile Safari/604'});
+ const phone=await make({viewport:{width:390,height:844},colorScheme:'light',isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605 Version/18.0 Mobile Safari/604'});
  const p=await phone.newPage();watch(p);await p.goto(base);
  await p.getByText('Sign in with Google').waitFor();await checkVersion(p);if(shots)await p.screenshot({path:shots+'/signin.png'});
  await p.getByText('Install the app').click();await p.getByText('Add to Home Screen').waitFor();if(shots)await p.waitForTimeout(400),await p.screenshot({path:shots+'/install.png'});
  await p.locator('#dClose').click();
  await p.getByText('Sign in with Google').click();await p.locator('#ok').click();await p.getByText('Continue',{exact:true}).waitFor();if(shots)await p.screenshot({path:shots+'/continue.png'});await p.getByText('Continue',{exact:true}).click();
  await p.getByRole('heading',{name:'My activity',exact:true}).waitFor();await checkVersion(p);await checkHome(p,true);assert(!p.url().includes('login='),'code is gone from the address');
+ // Appearance applies immediately without submitting a profile or changing the homepage photo.
+ await p.getByRole('button',{name:'My profile',exact:true}).click();
+ const mode=p.locator('#appearanceMode');await mode.waitFor();
+ const currentMode=()=>p.locator('html').getAttribute('data-mode');
+ await p.emulateMedia({colorScheme:'dark'});await p.waitForFunction(()=>document.documentElement.dataset.mode==='dark');
+ await mode.selectOption('light');assert.equal(await currentMode(),'light');
+ await p.emulateMedia({colorScheme:'dark'});assert.equal(await currentMode(),'light');
+ await mode.selectOption('dark');assert.equal(await currentMode(),'dark');
+ assert.equal(await p.locator('.appearance-panel').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(27, 29, 39)');
+ assert.equal(await p.locator('#appearanceMode').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(27, 29, 39)');
+ await p.reload();await p.locator('#homeImpact').waitFor();assert.equal(await currentMode(),'dark');
+ await p.getByRole('button',{name:'My profile',exact:true}).click();await mode.selectOption('auto');
+ await p.emulateMedia({colorScheme:'light'});await p.waitForFunction(()=>document.documentElement.dataset.mode==='light');
+ await p.locator('.mobile-nav').getByText('Home',{exact:true}).click();
  if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/dashboard.png'});
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll');
  // v1.11: Add equipment offers the planner gear shed, in a large window that closes back to the panel.
@@ -100,7 +114,7 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  // computer, small window, guest account; board in a second tab
  who='guest';const desk=await make({viewport:{width:1280,height:800}}),d=await desk.newPage();watch(d);await d.goto(base+'?feedback=0');
  const [w]=await Promise.all([desk.waitForEvent('page'),d.getByText('Sign in with Google').click()]);await w.locator('#ok').click();await w.getByText('Continue',{exact:true}).click();
- await d.getByRole('heading',{name:'My activity',exact:true}).waitFor();await checkVersion(d);await checkHome(d,false);await d.waitForTimeout(500);assert(w.isClosed(),'the sign-in window closes itself');
+ await d.getByRole('heading',{name:'My activity',exact:true}).waitFor();await checkVersion(d);await checkHome(d,false);await d.getByRole('button',{name:'My profile',exact:true}).click();await d.locator('#appearanceMode').selectOption('dark');assert.equal(await d.locator('html').getAttribute('data-mode'),'dark');await d.locator('#appearanceMode').selectOption('auto');await d.getByRole('tab',{name:'Home',exact:true}).click();await d.waitForTimeout(500);assert(w.isClosed(),'the sign-in window closes itself');
  if(shots)await d.screenshot({path:shots+'/desktop.png'});
  assert(!(await d.content()).includes('Secret stove'),'guest cannot see private gear');
  const bugs=await desk.newPage();watch(bugs);await bugs.goto(base+'?feedback=1');await bugs.getByText('restricted to active core members',{exact:false}).waitFor();

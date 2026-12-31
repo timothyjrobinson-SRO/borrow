@@ -414,3 +414,61 @@ body:has(#app:not([hidden]) #homeImpact) .profile-avatar,body:has(#app:not([hidd
 .profile-large{width:72px;height:72px;font-size:24px}
 .profile-preview{width:160px;height:160px;object-fit:cover;border-radius:50%;display:block;margin:12px auto}
 .profile-photo-row{margin-bottom:16px}
+
+/* Appearance: the light palette, brand logo and hero image stay exactly as before.
+   Dark uses the planner's neutral surfaces; brand pink and navy keep their hues. */
+.appearance-panel .f{max-width:320px}
+.appearance-panel .caption{margin:8px 0 0}
+:root[data-mode="dark"]{
+ color-scheme:dark; background-color:var(--bg);
+ --bg:#121319; --surface:#1b1d27; --panel:#262836;
+ --ink:#f0f0f5; --muted:#b9bbc9; --faint:#a2a4b5;
+ --line:#3c3e50; --line-strong:#71758a;
+ --pink-dark:#ff91ca; --pink-soft:#39243a; --pink-line:#8e456e;
+ --danger:#ff9898; --danger-soft:#3d2229; --danger-line:#a95c64;
+ --warn:#ffc17b; --warn-soft:#392d21; --warn-line:#986b42;
+ --ok:#86dcb1; --ok-soft:#1d382e;
+ --float:0 12px 40px rgba(0,0,0,.48);
+}
+:root[data-mode="dark"] .top{background:rgba(27,29,39,.94)}
+:root[data-mode="dark"] body:has(#app:not([hidden]) #homeImpact) .top{
+ background:linear-gradient(180deg,rgba(5,9,32,.60),transparent 22%),linear-gradient(90deg,rgba(5,9,32,.88),rgba(5,9,32,.64) 35%,rgba(5,9,32,.19) 64%,rgba(5,9,32,.05) 100%),linear-gradient(0deg,rgba(5,9,32,.30),transparent 24%),url("../images/home-hero.webp") 65% 60%/cover no-repeat;
+ background-color:var(--navy);
+}
+:root[data-mode="dark"] :is(.btn,.stat,.card,.panel,.day,.drawer,.credit-pop,.mobile-nav,.mobile-tab,.fb-choice button,.fb-dialog,.fb-dhead,.fb-dfoot,.fb-float,.fb-sent,.home-account-menu,.profile-avatar,.home-account summary,.shed-dialog){
+ background-color:var(--surface);
+ color:var(--ink);
+}
+:root[data-mode="dark"] :is(input:not([type=checkbox]):not([type=radio]),select,textarea,label.f>span){
+ background-color:var(--surface); /* Field labels break the border on the same surface. */
+}
+:root[data-mode="dark"] label.f>span{color:var(--muted)}
+:root[data-mode="dark"] label.f:focus-within>span{color:var(--pink-dark)}
+:root[data-mode="dark"] .home-trip-form label.f>span{background:none;color:#fff}
+:root[data-mode="dark"] .home-trip-form label.f:focus-within>span{color:#ffb7db}
+:root[data-mode="dark"] .btn:hover,:root[data-mode="dark"] .stat:hover{background-color:var(--panel)}
+:root[data-mode="dark"] .btn.primary{background-color:#d31d79;border-color:var(--pink);color:#fff}
+:root[data-mode="dark"] .btn.primary:hover{background-color:#c4116e}
+:root[data-mode="dark"] .btn.ghost{background-color:transparent}
+:root[data-mode="dark"] .btn.ghost:hover{background-color:var(--panel)}
+:root[data-mode="dark"] .btn.danger{color:var(--danger)}
+:root[data-mode="dark"] .btn.danger:hover{background-color:var(--danger-soft)}
+:root[data-mode="dark"] :is(.sectabs button.active,.fb-choice button.active,.fb-selected,.home-impact>.btn,.home-impact-values strong,.home-personal-grid .n,.fb-float){color:var(--pink-dark)}
+:root[data-mode="dark"] .mobile-nav .mobile-tab{color:var(--muted)}
+:root[data-mode="dark"] .mobile-tab.active{color:var(--pink-dark);background-color:var(--pink-soft)}
+:root[data-mode="dark"] :is(.day.booked,.day.date-past,.master-date.date-past){background-color:var(--panel);color:var(--muted)}
+:root[data-mode="dark"] .day.selected{background-color:var(--pink-soft)}
+:root[data-mode="dark"] :is(.day.date-reserved .day-label,.master-date.date-reserved){color:#c4a5ff}
+:root[data-mode="dark"] :is(.day.date-blackout .day-label,.master-date.date-blackout){color:#bcc6d8}
+:root[data-mode="dark"] .pill.ok{border-color:#477c60}
+:root[data-mode="dark"] .request-batch h3{color:#b5bcff}
+:root[data-mode="dark"] .shed-pick{background-color:var(--pink-soft)}
+:root[data-mode="dark"] #toast{background-color:#303346;color:#fff}
+:root[data-mode="dark"] #toast.err{background-color:#922d38;color:#fff}
+:root[data-mode="dark"] .dot{box-shadow:0 0 0 1px var(--line-strong)}
+:root[data-mode="dark"] .report-bar{background-color:#999eb2}
+:root[data-mode="dark"] body:has(#app:not([hidden]) #homeImpact) :is(.profile-avatar,.home-account summary){border-color:#fff;background-color:rgba(5,9,32,.55);color:#fff}
+:root[data-mode="dark"] body:has(#app:not([hidden]) #homeImpact) .top [data-install],
+:root[data-mode="dark"] .home-hero-copy .home-secondary{color:#fff;border-color:rgba(255,255,255,.82);background-color:rgba(255,255,255,.10)}
+:root[data-mode="dark"] body:has(#app:not([hidden]) #homeImpact) .top [data-install]:hover,
+:root[data-mode="dark"] .home-hero-copy .home-secondary:hover{background-color:rgba(255,255,255,.23)}
