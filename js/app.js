@@ -119,11 +119,30 @@ window.addEventListener('online',()=>{if(savedAt&&!$('drawer').classList.contain
 function register(l){$('loading').hidden=true;$('app').hidden=false;$('app').innerHTML='<section class="panel profile"><h2>'+ (l.bootstrap?'Administrator registration':'Member registration')+'</h2><p>'+esc(l.identity.email)+'</p><form id="register" class="fieldgroup">'+field('First and last name','name',l.identity.name,'text',true)+field('Phone','phone','','tel',true)+field('Home city or region','city','','text',true)+(l.bootstrap?field('Initial administrator setup code','setupCode','','password',true):field('Invitation code','invite',INITIAL.invite,'text',true))+'<div class="agreement">'+esc(l.agreement.text)+'</div>'+check('I accept the borrowing agreement','accept')+'<button class="btn primary" type="submit">Activate membership</button></form></section>';$('register').onsubmit=async e=>{e.preventDefault();const registration=values(e.target);loading(true);try{await rpc('register',session,{...registration,version:l.agreement.version});await refresh();toast('Membership activated');}catch(e){toast(err(e),true);}finally{loading(false);}};}
 function tabs(){return ['Home','Dashboard','Catalogue',...(isCore()?['Kanban','Calendar','My equipment','Incoming requests']:[]),'Basket','My reservations',...(isCore()?['Members']:[]),'Community impact',...(isCore()?['Analytics']:[]),'My profile',...(admin()?['Settings']:[])];}
 function mobileNav(){return '<nav class="mobile-nav" aria-label="Quick navigation">'+['Home','Catalogue','Basket','My reservations','Dashboard'].map((t,i)=>'<button class="mobile-tab '+(view===t?'active':'')+'" data-act="tab" data-id="'+esc(t)+'" '+(view===t?'aria-current="page"':'')+'>'+['Home','Gear','Basket','Loans','Dashboard'][i]+(t==='Basket'&&basket.size?' ('+basket.size+')':'')+'</button>').join('')+'</nav>';}
+function googleAvatarUrl(m){const url=String(m?.googlePicture||'');return /^https:\/\/[a-z0-9-]+\.googleusercontent\.com\/[^\s<>\x22]{1,1000}$/i.test(url)?url:'';}
 function profileAvatar(){
  const initials=String(data.me.name||'').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()||'M';
- const url=String(data.me.googlePicture||'');return '<span class="avatar-initials">'+esc(initials)+'</span>'+(data.me.profilePhoto||/^https:\/\/[a-z0-9-]+\.googleusercontent\.com\/[^\s<>\x22]{1,1000}$/i.test(url)?'<img class="profile-picture" data-avatar alt="" '+(!data.me.profilePhoto?'src="'+esc(url)+'"':'')+'>':'');
+ return '<span class="avatar-initials">'+esc(initials)+'</span>'+(data.me.profilePhoto||googleAvatarUrl(data.me)?'<img class="profile-picture" data-avatar alt="" referrerpolicy="no-referrer" hidden>':'');
 }
-async function loadAvatar(){const m=data?.me,token=session;if(!m)return;const imgs=[...document.querySelectorAll('img[data-avatar]')];if(!imgs.length)return;for(const img of imgs)img.onerror=()=>img.hidden=true;if(!m.profilePhoto||savedAt)return;try{const src=await rpc('profilePhoto',token);if(token===session&&data?.me.id===m.id&&/^data:image\/(jpeg|png|webp);base64,/.test(src)){imgs.forEach(img=>{if(img.isConnected)img.src=src;});}}catch(_){} }
+async function loadAvatar(){
+ const m=data?.me,token=session;if(!m)return;
+ const imgs=[...document.querySelectorAll('img[data-avatar]')];if(!imgs.length)return;
+ const current=()=>token===session&&data?.me.id===m.id;
+ const fallback=googleAvatarUrl(m);
+ // Install handlers before setting src. Keep initials visible until the image has really loaded.
+ const show=(img,src,canFallback=false)=>{
+  if(!current()||!img.isConnected||!src)return;
+  img.hidden=true;
+  img.onload=()=>{if(current()&&img.isConnected)img.hidden=false;};
+  img.onerror=()=>{img.hidden=true;if(canFallback&&fallback&&current())show(img,fallback);};
+  img.src=src;
+  if(img.complete&&img.naturalWidth>0)img.onload();
+ };
+ let photo='';
+ if(m.profilePhoto&&!savedAt){try{const src=await rpc('profilePhoto',token);if(/^data:image\/(jpeg|png|webp);base64,/.test(src))photo=src;}catch(_){}}
+ if(!current())return;
+ imgs.forEach(img=>show(img,photo||fallback,!!photo));
+}
 function homeAccount(){
  return '<button class="profile-avatar" type="button" data-act="tab" data-id="My profile" aria-label="My profile" title="My profile">'+profileAvatar()+'</button><details class="home-account" id="homeAccount"><summary aria-label="Account menu" title="Account menu">⋮</summary><div class="home-account-menu"><strong>'+esc(data.me.name)+'</strong>'+btn('My profile','tab','My profile')+(typeof fbMenu==='function'?fbMenu():'')+btn('Sign out','logout')+'</div></details>';
 }
