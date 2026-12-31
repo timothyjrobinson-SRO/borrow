@@ -14,14 +14,14 @@ function cachedPicker_(session,a){
   }
   return pickerConfig_(r);
 }
-function beginDrivePicker(session){
+function beginDrivePicker(session,purpose){
   const m=member_(session),a=identity_(session);
-  assert_(core_(m)&&eligible_(m),'Active core membership required.');
+  assert_(eligible_(m)&&(core_(m)||purpose==='profile'),'Active core membership required for equipment photos.');
   assert_(prop_('PICKER_API_KEY')&&/^\d+$/.test(prop_('PICKER_PROJECT_NUMBER')),'Google Drive selection is not configured. Use device or camera for now.');
   const cached=cachedPicker_(session,a);
   if(cached)return {ready:true,config:cached};
   const state='drive_'+secret_(), verifier=secret_()+secret_().slice(0,16);
-  storeAuth_('picker:',state,{sub:a.sub,sessionHash:hash_(session),mode:PICKER_MODE_,verifier});
+  storeAuth_('picker:',state,{sub:a.sub,sessionHash:hash_(session),mode:PICKER_MODE_,purpose:purpose==='profile'?'profile':'equipment',verifier});
   // No forced consent: Google prompts when the requested permission needs approval.
   // Do not request offline access or combine unrelated previously granted scopes.
   const p={client_id:prop_('OAUTH_CLIENT_ID'),redirect_uri:prop_('WEB_APP_URL'),response_type:'code',scope:'openid email profile '+PICKER_SCOPE_,state,code_challenge:hash_(verifier),code_challenge_method:'S256',login_hint:a.email,include_granted_scopes:'false'};
@@ -30,7 +30,7 @@ function beginDrivePicker(session){
 function finishDrivePicker_(p){
   const state=String(p.state||'');
   const o=fetchAuth_('picker:',state,true);
-  const result={sessionHash:o.sessionHash,sub:o.sub,mode:o.mode};
+  const result={sessionHash:o.sessionHash,sub:o.sub,mode:o.mode,purpose:o.purpose};
   try{
     assert_(!p.error&&p.code,'Drive consent cancelled.');
     assert_(o.mode===PICKER_MODE_,'Invalid Drive authorization. Select Google Drive again.');
@@ -56,13 +56,13 @@ function finishDrivePicker_(p){
   // this confirmation page attempts self-close and provides a manual fallback.
   return HtmlService.createHtmlOutput('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:24px;background:#fff;color:#1c1c24;font:14px/1.5 "Open Sans",system-ui,sans-serif}h2{font:600 17px Lexend,"Open Sans",system-ui,sans-serif;margin:0}button{font:600 13px "Open Sans",system-ui,sans-serif;color:#1c1c24;background:#fff;border:1px solid #e8e8ef;border-radius:999px;padding:7px 14px;min-height:44px;cursor:pointer}button:focus-visible{outline:2px solid #EA2088;outline-offset:2px}</style><body><h2>Google Drive authorization</h2><p>'+ (result.token?'Permission received. Return to Gear Lending Library if this window stays open.':'Permission was not granted. Return to Gear Lending Library to try again.')+'</p><button type="button" onclick="try{window.top.close()}catch(e){}">Close window</button>'+ (result.token?'<script>setTimeout(function(){try{window.top.close()}catch(e){}},500);</script>':'')+'</body></html>').setTitle('Gear Lending Library – Google Drive');
 }
-function drivePickerStatus(session,state){
+function drivePickerStatus(session,state,purpose){
   const m=member_(session),a=identity_(session);
-  assert_(core_(m)&&eligible_(m)&&/^drive_[a-f0-9]{64}$/.test(String(state)),'Invalid request.');
+  assert_(eligible_(m)&&(core_(m)||purpose==='profile')&&/^drive_[a-f0-9]{64}$/.test(String(state)),'Invalid request.');
   const key='pickerResult:'+hash_(state),c=CacheService.getScriptCache(),value=c.get(key);
   if(!value)return {pending:true};
   const r=JSON.parse(value);
-  assert_(r.sub===a.sub&&r.sessionHash===hash_(session)&&r.mode===PICKER_MODE_,'Invalid request.');
+  assert_(r.sub===a.sub&&r.sessionHash===hash_(session)&&r.mode===PICKER_MODE_&&(r.purpose||'equipment')===(purpose==='profile'?'profile':'equipment'),'Invalid request.');
   c.remove(key);
   if(r.error)return {error:r.error};
   const ttl=Math.floor((Math.min(r.expiresAt,a.expires)-Date.now())/1000)-60;

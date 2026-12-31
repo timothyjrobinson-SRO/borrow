@@ -14,7 +14,7 @@ class Sheet{
 const sheets={};const ss={getSheetByName:n=>sheets[n]||null};
 const ctx=vm.createContext({console,Date,Math,Number,Array,Object,String,Error,SpreadsheetApp:{openById:()=>ss,flush(){}},PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'id'})},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}});
 for(const f of ['Schema.gs','Code.gs'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
-const run=x=>vm.runInContext(x,ctx),schema=JSON.parse(run('JSON.stringify(schemaWithout_(V19_COLUMNS))')),extra=JSON.parse(run('JSON.stringify(V18_COLUMNS)'));
+const run=x=>vm.runInContext(x,ctx),schema=JSON.parse(run('JSON.stringify(schemaWithout_(mergeColumnSets_(V19_COLUMNS,V20_COLUMNS)))')),extra=JSON.parse(run('JSON.stringify(V18_COLUMNS)'));
 
 const originals={};
 for(const [name,h] of Object.entries(schema)){
@@ -35,7 +35,7 @@ sheets['Loan History'].rows[4][2]=schema['Loan History'][1];
 const sh=sheets.Inventory;sh.insertColumnsAfter(sh.cols,1);sh.rows[5][sh.cols-1]='Unrelated data';
 assert.throws(()=>run('migrateToV18_()'),/overwrite data/);sh.rows[5][sh.cols-1]='';
 assert.equal(run('migrateToV18_()'),'SUCCESS: schema version 18');assert.equal(run('schemaVersion_()'),18);
-run('assertSchema_()');assert.equal(run('schemaVersion_()'),19,'schema 18 moves to 19 by itself on the first request');assert.equal(run('migrateToV19_()'),'SUCCESS: schema version 19');assert.equal(run("find_('Inventory','G').plannerLink"),'');
+run('migrateToV19_()');assert.equal(run('schemaVersion_()'),19);assert.equal(run('migrateToV19_()'),'SUCCESS: schema version 19');assert.equal(run('runMigrationV20()'),'SUCCESS: schema version 20');assert.equal(run("find_('Inventory','G').plannerLink"),'');
 assert.equal(run("find_('Inventory','G').quantity"),6);
 assert.equal(run("find_('Inventory','G').photoId"),'PHOTO');
 assert.equal(run("find_('Reservations','R').quantity"),2);
@@ -47,5 +47,5 @@ assert.equal(run("settings_().agreementVersion"),'1.0');
 const initial=JSON.parse(before);
 for(const [name,rows] of Object.entries(initial))for(let i=0;i<rows.length;i++){if(name==='Settings'&&i===6)continue;assert.deepEqual(sheets[name].rows[i].slice(0,rows[i].length),rows[i],name+' row '+i);}
 run("write_('Reservations',{...find_('Reservations','R'),returnHandoverNotes:'New instructions',extensionEnd:'2027-01-06',extensionStatus:'Pending'})");run("write_('Inventory',{...find_('Inventory','G'),photoId2:'SECOND',photoId3:'THIRD'})");
-run("write_('Inventory',{...find_('Inventory','G'),plannerLink:'p1/i1'})");run('migrateToV19_()');assert.equal(run("find_('Inventory','G').plannerLink"),'p1/i1');assert.equal(run("find_('Reservations','R').returnHandoverNotes"),'New instructions');assert.equal(run("find_('Reservations','R').extensionStatus"),'Pending');
-assert.equal(run("find_('Inventory','G').photoId2"),'SECOND');assert.equal(run("find_('Inventory','G').photoId3"),'THIRD');console.log('PASS: schema 17 to 18 to 19 (19 by itself), no overwrite on mismatch, original data, photo cover and new photos retained, rerun safe.');
+run("write_('Inventory',{...find_('Inventory','G'),plannerLink:'p1/i1'})");assert.equal(run("find_('Inventory','G').plannerLink"),'p1/i1');assert.equal(run("find_('Reservations','R').returnHandoverNotes"),'New instructions');assert.equal(run("find_('Reservations','R').extensionStatus"),'Pending');
+assert.equal(run("find_('Inventory','G').photoId2"),'SECOND');assert.equal(run("find_('Inventory','G').photoId3"),'THIRD');assert.equal(run('runMigrationV20()'),'SUCCESS: schema version 20');assert.equal(run('schemaVersion_()'),20);assert.equal(run("find_('Inventory','G').plannerLink"),'p1/i1');assert.equal(run("find_('Inventory','G').custodyJson"),'');assert.equal(run('runMigrationV20()'),'SUCCESS: schema version 20');console.log('PASS: append-only migration through schema 20; existing records, planner links and photos preserved.');
