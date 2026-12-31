@@ -72,3 +72,15 @@ Leave `WEB_APP_URL` as it is. Sign-in needs it.
 5. If it changed anything in `apps-script/`, paste those files into Apps Script and deploy a new version, as in Part 1. Merging doesn't do that for you.
 
 To undo a change, open its pull request on GitHub and press **Revert**.
+
+## v1.12 coordinated deployment (schema 20)
+
+Do not merge the page until Bill has deployed the compatible backend. Make a copy of the live Sheet first. No existing columns are deleted, renamed or reordered.
+
+1. Merge the backend-only PR after code review. In the live Apps Script project, replace the whole contents of the nine changed files from main: Api.gs, Auth.gs, Code.gs, DrivePicker.gs, Inventory.gs, Membership.gs, Reservations.gs, Schema.gs, Web.gs. Verify Gear Shed Script Properties remain unchanged and save.
+2. In the editor, select **runMigrationV20** and Run. The expected log is SUCCESS: schema 20. It appends Inventory.custodyJson and custodyMoveJson, Reservations.pickupCustodianId, returnCustodianId and returnCustodyState, and Members.profilePhotoId. Existing stock and loans default to the registered owner. If migration reports an unexpected header or data, stop; don't overwrite it. The older deployed schema-19 script will briefly reject requests after the migration until deployment.
+3. As Bill, choose Deploy > Manage deployments > pencil > New version > Deploy. Reuse the existing deployment/address and preserve the existing execute-as and access settings. Review the permissions if Google requests them. Sign in, load photos, and test the planner link using the existing v1.11 page before merging the page PR.
+4. Update the frontend branch to the latest main, retest, then merge the frontend. Test Home, Dashboard, date-first basket, owner-only approvals, shared arrangements, delegated returns/condition inspection, custody quantities and movement, profile photos, and installation on a phone.
+5. The custom profile photo is private to the lending app; a verified Google account picture is the fallback. Shared custom photos across apps require a separately agreed planner API. Existing installations may need to remove and reinstall the app to refresh their OS icon/name.
+
+Rollback: do not deploy the old schema-19 script after migration without a coordinated data rollback. The page can be reverted independently while keeping the v20 backend. Keep the pre-migration Sheet copy and coordinate any database restoration so new live records are not lost.
