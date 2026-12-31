@@ -13,7 +13,7 @@ const appearance = (() => {
     const mode = choice === 'dark' || (choice === 'auto' && system?.matches) ? 'dark' : 'light';
     document.documentElement.dataset.mode = mode;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = mode === 'dark' ? '#121319' : '#ffffff';
+    if (meta) meta.content = mode === 'dark' ? '#121319' : '#f4f4f8';
     const picker = document.getElementById('appearanceMode');
     if (picker) picker.value = choice;
   }
