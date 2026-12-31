@@ -8,24 +8,26 @@
 <meta name="robots" content="noindex">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#ffffff">
-<meta name="apple-mobile-web-app-title" content="Gear Library">
+<meta name="apple-mobile-web-app-title" content="SRO Gear">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/favicon.png?v=2">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
+<link rel="icon" href="icons/favicon.png?v=3">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=3">
 <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@500;600;700&family=Open+Sans:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="icons/logo.png?v=2" alt="SRO Gear Lending Library logo" onerror="this.style.visibility='hidden'"><div><h1>SRO Gear Lending Library</h1><p>Equipment sharing by arrangement</p><span class="home-brand-label">Split Rock Outdoors</span></div></div>
+  <div class="brand"><img src="icons/logo.png?v=3" alt="SRO Gear Lending Library logo" onerror="this.style.visibility='hidden'"><div><h1>SRO Gear Lending Library</h1><p>Equipment sharing by arrangement</p><span class="home-brand-label">Split Rock Outdoors</span></div></div>
   <div class="actions" id="topActions"></div>
   <span id="appVersion" class="app-version"></span>
   <div class="home-hero-copy">
     <p class="home-hero-kicker">Community gear sharing</p>
     <h1>Gear lending library</h1>
     <p class="home-hero-sub">Share, borrow and manage outdoor equipment within the Split Rock Outdoors community.</p>
+    <form id="homeTripForm" class="trip-form home-trip-form" aria-label="Find gear for your trip"></form>
     <div class="home-hero-actions">
-      <button class="btn primary" type="button" data-act="tab" data-id="Catalogue">Browse gear</button>
+      <button class="btn home-secondary" type="button" data-act="browseAll">Browse all gear</button>
+      <button class="btn home-secondary" type="button" data-act="tab" data-id="Dashboard" id="homeDashboard">My dashboard</button>
       <button class="btn home-secondary" type="button" data-act="tab" data-id="My reservations" id="homeSecondary">My reservations</button>
     </div>
   </div>

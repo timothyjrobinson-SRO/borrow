@@ -12,7 +12,7 @@ function homeImpactScreen(){
 async function fetchHomeImpact(){
  const holder=$('homeImpactContent'),requestSession=session;
  if(!holder)return;
- const current=()=>holder.isConnected&&$('homeImpactContent')===holder&&view==='Dashboard'&&session===requestSession;
+ const current=()=>holder.isConnected&&$('homeImpactContent')===holder&&view==='Home'&&session===requestSession;
  const unavailable=message=>{holder.innerHTML=homeImpactValues(null)+'<p class="caption home-impact-note">'+esc(message)+'</p>';};
  if(savedAt||!requestSession){unavailable('Community statistics are available online.');return;}
  pickerProgress(holder,'Loading community statistics…');
