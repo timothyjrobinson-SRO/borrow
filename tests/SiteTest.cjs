@@ -54,6 +54,13 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
   assert.equal(await p.locator('#homeSecondary').textContent(),core?'My equipment':'My reservations');
   assert(await p.locator('.top').evaluate(el=>getComputedStyle(el).backgroundImage.includes('home-hero.webp')),'original hero asset is used');
   assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'homepage has no sideways scroll');
+  assert.equal(await p.locator('.sectabs,.mobile-nav').count(),0,'home has no navigation tabs');
+  assert(await p.locator('#homeTripForm').evaluate(form=>{
+   const [a,b]=[...form.querySelectorAll('label')];
+   const boxes=[a,b].map(l=>({label:l.querySelector('span').getBoundingClientRect(),input:l.querySelector('input').getBoundingClientRect()}));
+   return boxes.every(({label,input})=>label.bottom+4<=input.top&&input.height>=48&&input.left>=0&&input.right<=innerWidth)
+    &&(innerWidth<=520?boxes[0].input.bottom<boxes[1].label.top:boxes[0].input.right<boxes[1].input.left);
+  }),'date fields have clear labels and separate boxes on phone and desktop');
   await p.getByLabel('Account menu').click();await p.getByRole('button',{name:'Sign out'}).waitFor();await p.keyboard.press('Escape');
   assert(!await p.locator('#homeAccount').evaluate(el=>el.open),'Escape closes the account menu');
  };
@@ -70,7 +77,7 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/dashboard.png'});
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll');
  // v1.11: Add equipment offers the planner gear shed, in a large window that closes back to the panel.
- await p.locator('#homeDashboard').click();await p.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();assert(!await p.locator('#homeImpact').count());await p.locator('.mobile-nav').getByText('Home',{exact:true}).click();await p.locator('#homeSecondary').click();await p.getByRole('button',{name:'Add equipment'}).first().click();
+ await p.locator('#homeDashboard').click();await p.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();assert(!await p.locator('#homeImpact').count());assert(await p.locator('.sectabs').isVisible());assert(await p.locator('.mobile-nav').isVisible());await p.locator('.mobile-nav').getByText('Home',{exact:true}).click();await p.locator('#homeSecondary').click();await p.getByRole('button',{name:'Add equipment'}).first().click();
  const shedBtn=p.getByRole('button',{name:'Open Personal gear shed'});await shedBtn.waitFor();if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/add-gear.png'});
  await shedBtn.click();const sd=p.locator('dialog.shed-dialog');await sd.waitFor();assert.equal(await sd.locator('iframe').getAttribute('src'),'https://planner.splitrockoutdoors.ca/#/shed-pick');
  await p.evaluate(()=>window.postMessage({sroShed:'done',count:3},'*'));await p.waitForTimeout(200);assert(await sd.count(),'messages from anywhere but the planner are ignored');
@@ -83,7 +90,7 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  await p.evaluate(()=>navigator.serviceWorker.ready);await p.waitForTimeout(500);
  srv.close();srv.closeAllConnections();down=true;await phone.setOffline(true);await p.reload();
  await p.getByText("You're offline.",{exact:false}).first().waitFor();await p.getByText('Community statistics are available online.').waitFor();if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/offline.png'});
- await p.locator('.mobile-nav').getByText('Gear').click();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();
+ await p.locator('.home-hero-actions').getByRole('button',{name:'Browse all gear'}).click();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();
  await p.evaluate(()=>perform('profile',{}));assert((await p.locator('#toast').textContent()).includes("You're offline"));
  srv.listen(port);down=false;await phone.setOffline(false);await p.getByText("Saved copy from",{exact:false}).waitFor({state:'detached'});
  // sign out wipes the device

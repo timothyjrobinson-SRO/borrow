@@ -16,6 +16,9 @@ const report={inventory:{units:84},community:{activeMembers:26},totals:{loans:38
  assert.equal(get('homeSecondary').dataset.id,'My equipment');
  assert(get('topActions').innerHTML.includes('Account menu'));
  assert.equal(get('homeDashboard').textContent,'My dashboard');
+ assert(!get('app').innerHTML.includes('class="sectabs"'),'desktop tabs are absent on Home');
+ assert(!get('app').innerHTML.includes('class="mobile-nav"'),'mobile tabs are absent on Home');
+ assert(get('homeTripForm').innerHTML.includes('Pickup date')&&get('homeTripForm').innerHTML.includes('Return date'));
  assert(get('topActions').innerHTML.includes('Sign out'));
  assert.equal(requests[0][0],'analytics');assert.equal(requests[0][1],'s1');assert.equal(requests[0][2],'community');
  assert.equal(requests[0][3].from,'');assert.equal(requests[0][3].to,'');
@@ -30,6 +33,10 @@ const report={inventory:{units:84},community:{activeMembers:26},totals:{loans:38
  run("savedAt=0;render();session='s2';");
  const old=get('homeImpactContent').innerHTML;pending.resolve(report);await new Promise(resolve=>setImmediate(resolve));
  assert.equal(get('homeImpactContent').innerHTML,old,'late response from other session is ignored');
+ run("view='Dashboard';render()");
+ assert(get('app').innerHTML.includes('class="sectabs"'),'dashboard keeps desktop tabs');
+ assert(get('app').innerHTML.includes('class="mobile-nav"'),'dashboard keeps mobile tabs');
+ assert(!get('app').innerHTML.includes('id="homeImpact"'));
  assert(fs.readFileSync('sw.js','utf8').includes("'images/home-hero.webp'"));
  assert(fs.existsSync('images/home-hero.webp'));
  console.log('PASS: role-appropriate home actions, current community aggregates, offline/failure handling, session guard, offline hero asset.');
