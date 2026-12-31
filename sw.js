@@ -6,7 +6,7 @@
  *
  * Requests to the script (script.google.com) are never touched or saved here. */
 const APP = 'gear-app', OUTSIDE = 'gear-outside';
-const FILES = ['./', 'css/styles.css', 'js/config.js', 'js/connection.js', 'js/install.js', 'js/analytics.js', 'js/feedback.js', 'js/app.js',
+const FILES = ['./', 'css/styles.css', 'js/appearance.js', 'js/config.js', 'js/connection.js', 'js/install.js', 'js/analytics.js', 'js/feedback.js', 'js/app.js',
   'manifest.webmanifest', 'images/home-hero.webp', 'icons/logo.png', 'icons/favicon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/icon-maskable-512.png'];
 const OUTSIDE_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net'];
 
