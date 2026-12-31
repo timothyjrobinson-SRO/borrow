@@ -6,3 +6,6 @@ const APP_VERSION = '1.12.0';
 
 // The Apps Script web app that reads and writes the Google Sheet. It ends in /exec.
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbz54zpJ0eEaPSqkhbPYTwBFsSCz0vHx1DrID-VU8liemK8zDL6BinjGmpD5FMeAEChWQA/exec';
+
+// The Split Rock Trip Planner. "Open Personal gear shed" in Add equipment opens its gear shed picker in a window.
+const PLANNER_URL = 'https://planner.splitrockoutdoors.ca';

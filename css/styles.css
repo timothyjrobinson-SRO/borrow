@@ -350,6 +350,14 @@ body:has(#app:not([hidden]) #homeImpact) .home-hero-wave{display:block;position:
  .home-impact-values strong{font-size:clamp(25px,8vw,34px)}
  .home-impact-values span{font-size:12px}
 }
+/* v1.11: the planner gear shed picker */
+.shed-pick{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fdf0f6}
+.shed-pick p{margin:0;flex:1 1 220px}
+.shed-note{margin:0}
+.shed-dialog{width:min(1100px,96vw);height:min(860px,92vh);max-width:none;max-height:none;padding:0;border:0;border-radius:14px;overflow:hidden;background:#fff}
+.shed-dialog::backdrop{background:rgba(15,18,83,.45)}
+.shed-dialog iframe{display:block;width:100%;height:100%;border:0}
+@media (max-width:600px){.shed-dialog{width:100vw;height:100dvh;border-radius:0}}
 
 /* Shared borrowing dates and basket */
 .trip-context{display:grid;gap:12px;margin-bottom:16px}
@@ -374,3 +382,23 @@ body:has(#app:not([hidden]) #homeImpact) .home-hero-wave{display:block;position:
  .trip-form input{font-size:16px;padding-inline:8px}
 }
 @media(max-width:420px){.trip-form input[type=date]{font-size:16px;padding-inline:6px}}
+
+/* Home and dashboard are independent views. */
+.profile-avatar,.home-account summary{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--line);border-radius:50%;background:var(--bg);color:var(--navy);font:600 14px var(--head);overflow:hidden;flex:none}
+.home-account summary{font-size:22px;cursor:pointer}
+body:has(#app:not([hidden]) #homeImpact) .profile-avatar,body:has(#app:not([hidden]) #homeImpact) .home-account summary{border-color:#fff;background:rgba(5,9,32,.55);color:#fff}
+.home-personal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:12px 0 28px}
+.home-personal-grid .n{color:var(--pink)}
+.request-batch{display:grid;gap:12px;margin-bottom:12px}
+.request-batch p{margin:0}
+.request-batch h3{font:600 17px var(--head);color:var(--navy)}
+.batch-line{padding:8px 0;border-top:1px solid var(--line)}
+.request-batch>.btn{justify-self:start}
+@media(max-width:760px){.home-personal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.home-account summary,.profile-avatar{width:44px;height:44px}}
+
+.profile-avatar{position:relative}
+.profile-picture{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--navy)}
+.profile-picture:not([src]){display:none}
+.profile-large{width:72px;height:72px;font-size:24px}
+.profile-preview{width:160px;height:160px;object-fit:cover;border-radius:50%;display:block;margin:12px auto}
+.profile-photo-row{margin-bottom:16px}

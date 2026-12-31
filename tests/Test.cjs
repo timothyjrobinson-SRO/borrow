@@ -37,7 +37,7 @@ assert.equal(run("all_('Blackouts').length"),before+1);
 const front=fs.readFileSync('Scripts.html','utf8');
 function extract(name){const start=front.indexOf('function '+name+'(');assert(start>=0);let end=front.indexOf('\nfunction ',start+1);if(end<0)end=front.length;return front.slice(start,end);}
 const fctx=vm.createContext({console,Date,Intl,Number,Math,Set,Array,Object,String,esc:String,btn:()=>'',eligible:()=>true});
-vm.runInContext(['blankFilters','switchView','dayNumber','addDate','torontoDate','returnDate','itemQty','usableQty','dateCounts','cooldownConflict','dateStatus','rangeCapacity','available','requestRangeValid','dateField','pendingConflict','filtered','calendar'].map(extract).join('\n'),fctx);
+vm.runInContext(['blankFilters','switchView','dayNumber','addDate','torontoDate','returnDate','itemQty','usableQty','dateCounts','cooldownConflict','dateStatus','rangeCapacity','available','requestRangeValid','dateField','filtered','calendar'].map(extract).join('\n'),fctx);
 const ui=expr=>vm.runInContext(expr,fctx);
 ui(`let view='Catalogue',filter=blankFilters(),viewFilters={},requestDates={start:'',end:''};let month=new Date(2027,6,1);const own=g=>g.ownerId===data.me.id;
 let g={id:'G',ownerId:'O',status:'Available',product:'Tent',manufacturer:'SRO',description:'',centres:[],condition:'Good',access:'All'};
@@ -169,7 +169,7 @@ assert.equal(run("validPin_('1,200')"),false);
 console.log('PASS: borrower request, duplicate prevention, owner-only decision, approval-time conflict recheck, withdrawal/decline, unchanged dates until approval, full return closes request, structured map validation.');
 // Owner-only access to map configuration; the timeline excludes arbitrary detail.
 run("memory.Reservations=[{id:'MR',gearId:'E',borrowerId:'B',status:'Approved',start:'2027-07-10',end:'2027-07-12'}];member_=session=>session==='owner'?o:b;assertSchema_=()=>{};prop_=key=>key==='MAPS_BROWSER_KEY'?'test-browser-key':key==='WEB_APP_URL'?'https://example.invalid/exec':''");
-assert.throws(()=>run("getMapsPickerConfig('borrower','MR')"),/Only the equipment owner/);
+assert.throws(()=>run("getMapsPickerConfig('borrower','MR')"),/Only authorized handover members|Only the equipment owner/);
 assert.equal(run("getMapsPickerConfig('owner','MR').key"),'test-browser-key');
 run("memory.Reservations[0].status='Returned'");assert.throws(()=>run("getMapsPickerConfig('owner','MR')"),/active reservations/);
 const history=JSON.parse(run("JSON.stringify(reservationTimeline_({id:'MR',createdAt:'2027-07-02'},[{recordId:'MR',action:'Arrange',actorId:'O',timestamp:'2027-07-03',detail:'private information'},{recordId:'unrelated',action:'Approve',timestamp:'2027-07-03'}],memory.Members))"));

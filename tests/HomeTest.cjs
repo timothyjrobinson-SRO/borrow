@@ -9,12 +9,13 @@ vm.runInContext(fs.readFileSync('js/app.js','utf8').replace(/\nboot\(\);\s*$/,''
 const run=s=>vm.runInContext(s,ctx);
 const report={inventory:{units:84},community:{activeMembers:26},totals:{loans:38,unitDays:215}};
 (async()=>{
- run("session='s1';view='Dashboard';data={me:{name:'Test Member',role:'Admin',status:'Active'},gear:[],reservations:[],settings:{agreementVersion:'1'},today:'2026-12-30'};pickerProgress=(el)=>{el.innerHTML='loading'};content=()=>{};");
+ run("session='s1';view='Home';data={me:{name:'Test Member',role:'Admin',status:'Active'},gear:[],reservations:[],settings:{agreementVersion:'1',maxDays:14},today:'2026-12-30'};pickerProgress=(el)=>{el.innerHTML='loading'};content=()=>{};");
  assert(run('homeImpactScreen()').includes('View community impact'));
  assert(run('homeImpactValues(null)').includes('—'));
  let promise=run('render();');await promise;
  assert.equal(get('homeSecondary').dataset.id,'My equipment');
  assert(get('topActions').innerHTML.includes('Account menu'));
+ assert.equal(get('homeDashboard').textContent,'My dashboard');
  assert(get('topActions').innerHTML.includes('Sign out'));
  assert.equal(requests[0][0],'analytics');assert.equal(requests[0][1],'s1');assert.equal(requests[0][2],'community');
  assert.equal(requests[0][3].from,'');assert.equal(requests[0][3].to,'');

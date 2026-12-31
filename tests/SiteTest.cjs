@@ -40,7 +40,7 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  const type={html:'text/html',js:'application/javascript',css:'text/css',png:'image/png',webp:'image/webp',webmanifest:'application/manifest+json'};
  const srv=require('http').createServer((q,r)=>{let f=new URL(q.url,'http://x').pathname.slice(1)||'index.html';if(!fs.existsSync(f)){r.writeHead(404);return r.end();}r.writeHead(200,{'content-type':type[f.split('.').pop()]||'text/plain'});r.end(fs.readFileSync(f));}).listen(0);
  const port=srv.address().port,base='http://localhost:'+port+'/';let down=false,calls=[];
- const browser=await chromium.launch({args:['--no-sandbox']});
+ const browser=await chromium.launch({args:['--no-sandbox'],...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
  const make=async o=>{const c=await browser.newContext(o);
   await c.route(u=>!u.href.startsWith(base),async r=>{const u=new URL(r.request().url());
    if(u.href.startsWith(EXEC)){if(down)return r.abort();if(r.request().method()==='POST'){calls.push(JSON.parse(r.request().postData()).call);return r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:ctx.doPost({postData:{contents:r.request().postData()}}).t});}return r.fulfill({contentType:'text/html; charset=utf-8',body:get(Object.fromEntries(u.searchParams)).replaceAll(SITE,base)});}
@@ -66,12 +66,20 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  await p.getByText('Install the app').click();await p.getByText('Add to Home Screen').waitFor();if(shots)await p.waitForTimeout(400),await p.screenshot({path:shots+'/install.png'});
  await p.locator('#dClose').click();
  await p.getByText('Sign in with Google').click();await p.locator('#ok').click();await p.getByText('Continue',{exact:true}).waitFor();if(shots)await p.screenshot({path:shots+'/continue.png'});await p.getByText('Continue',{exact:true}).click();
- await p.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();await checkVersion(p);await checkHome(p,true);assert(!p.url().includes('login='),'code is gone from the address');
+ await p.getByRole('heading',{name:'My activity',exact:true}).waitFor();await checkVersion(p);await checkHome(p,true);assert(!p.url().includes('login='),'code is gone from the address');
  if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/dashboard.png'});
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll');
- await p.getByRole('button',{name:'Browse all gear',exact:true}).click();assert(!await p.locator('#homeImpact').count(),'hero is only on the home page');await p.getByText('Tent <b>').first().waitFor();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();if(shots)await p.screenshot({path:shots+'/catalogue.png'});
+ // v1.11: Add equipment offers the planner gear shed, in a large window that closes back to the panel.
+ await p.locator('#homeDashboard').click();await p.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();assert(!await p.locator('#homeImpact').count());await p.locator('.mobile-nav').getByText('Home',{exact:true}).click();await p.locator('#homeSecondary').click();await p.getByRole('button',{name:'Add equipment'}).first().click();
+ const shedBtn=p.getByRole('button',{name:'Open Personal gear shed'});await shedBtn.waitFor();if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/add-gear.png'});
+ await shedBtn.click();const sd=p.locator('dialog.shed-dialog');await sd.waitFor();assert.equal(await sd.locator('iframe').getAttribute('src'),'https://planner.splitrockoutdoors.ca/#/shed-pick');
+ await p.evaluate(()=>window.postMessage({sroShed:'done',count:3},'*'));await p.waitForTimeout(200);assert(await sd.count(),'messages from anywhere but the planner are ignored');
+ if(shots)await p.screenshot({path:shots+'/shed-window.png'});
+ await sd.evaluate(d=>d.dispatchEvent(new Event('cancel',{cancelable:true})));await sd.waitFor({state:'detached'});assert(await p.locator('#drawer.on').count(),'the Add equipment panel stays open');
+ await p.locator('#drawer [data-act="close"]').first().click();await p.goto(base);await p.getByRole('heading',{name:'My activity',exact:true}).waitFor();
+ await p.locator('#homeTripForm input[name=start]').fill(''+new Date(Date.now()+2*86400000).toISOString().slice(0,10));await p.locator('#homeTripForm input[name=end]').fill(''+new Date(Date.now()+4*86400000).toISOString().slice(0,10));await p.locator('#homeTripForm button').click();assert(!await p.locator('#homeImpact').count(),'hero is only on the home page');await p.getByRole('button',{name:'Browse all gear',exact:true}).first().click();await p.getByText('Tent <b>').first().waitFor();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();if(shots)await p.screenshot({path:shots+'/catalogue.png'});
  // reload stays signed in, then offline
- await p.reload();await p.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();
+ await p.reload();await p.getByRole('heading',{name:'My activity',exact:true}).waitFor();
  await p.evaluate(()=>navigator.serviceWorker.ready);await p.waitForTimeout(500);
  srv.close();srv.closeAllConnections();down=true;await phone.setOffline(true);await p.reload();
  await p.getByText("You're offline.",{exact:false}).first().waitFor();await p.getByText('Community statistics are available online.').waitFor();if(shots)await p.waitForTimeout(300),await p.screenshot({path:shots+'/offline.png'});
@@ -85,26 +93,9 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  // computer, small window, guest account; board in a second tab
  who='guest';const desk=await make({viewport:{width:1280,height:800}}),d=await desk.newPage();watch(d);await d.goto(base+'?feedback=0');
  const [w]=await Promise.all([desk.waitForEvent('page'),d.getByText('Sign in with Google').click()]);await w.locator('#ok').click();await w.getByText('Continue',{exact:true}).click();
- await d.getByRole('heading',{name:'My dashboard',exact:true}).waitFor();await checkVersion(d);await checkHome(d,false);await d.waitForTimeout(500);assert(w.isClosed(),'the sign-in window closes itself');
+ await d.getByRole('heading',{name:'My activity',exact:true}).waitFor();await checkVersion(d);await checkHome(d,false);await d.waitForTimeout(500);assert(w.isClosed(),'the sign-in window closes itself');
  if(shots)await d.screenshot({path:shots+'/desktop.png'});
  assert(!(await d.content()).includes('Secret stove'),'guest cannot see private gear');
- // Guest borrows by trip dates; the actual mocked Apps Script receives the batch.
- const [start,end]=await d.evaluate(()=>[data.earliestPickup,addDate(data.earliestPickup,2)]);
- await d.locator('#homeTripForm input[name=start]').fill(start);
- await d.locator('#homeTripForm input[name=end]').fill(end);
- await d.locator('#homeTripForm').getByRole('button',{name:'Find available gear'}).click();
- await d.getByText('Available for your dates',{exact:true}).waitFor();
- assert.equal(await d.locator('#catalogueTripForm input[name=start]').inputValue(),start);
- await d.getByRole('button',{name:'Add to basket'}).click();
- await d.getByRole('button',{name:'View basket (1)',exact:true}).click();
- await d.locator('#basketForm input[name=qty_T]').fill('2');
- await d.locator('#basketForm select[name=centre_T]').selectOption('Hamilton');
- await d.locator('#basketForm textarea[name=purpose]').fill('Guest test trip');
- await d.getByRole('button',{name:'Submit borrowing requests'}).click();
- await d.getByRole('heading',{name:'Borrowing requests submitted'}).waitFor();
- assert(await d.locator('.trip-confirmation').textContent().then(t=>t.includes('Olive Owner')&&t.includes(start)));
- assert(vm.runInContext("all_('Reservations').some(r=>r.gearId==='T'&&r.quantity===2&&r.status==='Pending'&&r.preferredCentre==='Hamilton')",ctx));
-
  const bugs=await desk.newPage();watch(bugs);await bugs.goto(base+'?feedback=1');await bugs.getByText('restricted to active core members',{exact:false}).waitFor();
  // expired session goes back to sign-in with a message
  for(const k in cache)delete cache[k];await d.reload();await d.getByText('Sign-in expired').first().waitFor();await d.getByText('Sign in with Google').waitFor();

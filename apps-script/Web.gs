@@ -1,7 +1,8 @@
 /** The connection to the website at SITE_ADDRESS (GitHub Pages). Added in v1.9.
  *
  * The site sends { call: 'snapshot', args: [session] } and gets { ok: true, result } or { ok: false, error }.
- * The address of this script is public, so every function in SITE_CALLS must check the session itself.
+ * The address of this script is public, so every function in SITE_CALLS must check the session itself
+ * (plannerSync, called by the planner's script, checks a signature instead: see Planner.gs).
  */
 const SITE_ADDRESS = 'https://borrow.splitrockoutdoors.ca/';
 
@@ -9,9 +10,11 @@ const SITE_ADDRESS = 'https://borrow.splitrockoutdoors.ca/';
 const SITE_CALLS = {
   beginSiteLogin: beginSiteLogin_, finishSiteLogin: finishSiteLogin_,
   loginState: (...a) => loginState(...a), register: (...a) => register(...a), signOut: (...a) => signOut(...a),
-  snapshot: (...a) => snapshot(...a), action: (...a) => action(...a), photo: (...a) => photo(...a), analytics: (...a) => analytics(...a),
+  snapshot: (...a) => snapshot(...a), action: (...a) => action(...a), photo: (...a) => photo(...a), profilePhoto: (...a) => profilePhoto(...a), analytics: (...a) => analytics(...a),
   beginDrivePicker: (...a) => beginDrivePicker(...a), drivePickerStatus: (...a) => drivePickerStatus(...a), clearDrivePicker: (...a) => clearDrivePicker(...a),
-  getMapsPickerConfig: (...a) => getMapsPickerConfig(...a), fbApi: (...a) => fbApi(...a)
+  getMapsPickerConfig: (...a) => getMapsPickerConfig(...a), fbApi: (...a) => fbApi(...a),
+  // Called by the planner's script, not the page. Has no session: plannerSync_ checks a signature instead (Planner.gs).
+  plannerSync: (...a) => plannerSync_(...a)
 };
 
 function doPost(e) {
