@@ -58,8 +58,8 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
   assert(await p.locator('#homeTripForm').evaluate(form=>{
    const [a,b]=[...form.querySelectorAll('label')];
    const boxes=[a,b].map(l=>({label:l.querySelector('span').getBoundingClientRect(),input:l.querySelector('input').getBoundingClientRect()}));
-   return boxes.every(({label,input})=>label.bottom+4<=input.top&&input.height>=48&&input.left>=0&&input.right<=innerWidth)
-    &&(innerWidth<=520?boxes[0].input.bottom<boxes[1].label.top:boxes[0].input.right<boxes[1].input.left);
+   return boxes.every(({label,input})=>label.bottom+4<=input.top&&input.height>=48&&(innerWidth>760||input.height<=50)&&input.left>=0&&input.right<=innerWidth)
+    &&(innerWidth<=330?boxes[0].input.bottom<boxes[1].label.top:boxes[0].input.right<boxes[1].input.left);
   }),'date fields have clear labels and separate boxes on phone and desktop');
   await p.getByLabel('Account menu').click();await p.getByRole('button',{name:'Sign out'}).waitFor();await p.keyboard.press('Escape');
   assert(!await p.locator('#homeAccount').evaluate(el=>el.open),'Escape closes the account menu');

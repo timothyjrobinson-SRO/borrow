@@ -39,5 +39,21 @@ const report={inventory:{units:84},community:{activeMembers:26},totals:{loans:38
  assert(!get('app').innerHTML.includes('id="homeImpact"'));
  assert(fs.readFileSync('sw.js','utf8').includes("'images/home-hero.webp'"));
  assert(fs.existsSync('images/home-hero.webp'));
- console.log('PASS: role-appropriate home actions, current community aggregates, offline/failure handling, session guard, offline hero asset.');
+ // Photo loads only after its handlers are installed; a failed custom photo uses the Google fallback.
+ const img={isConnected:true,hidden:true,complete:false};
+ ctx.document.querySelectorAll=()=>[img];
+ run("data.me.id='member';data.me.googlePicture='https://lh3.googleusercontent.com/test-photo';data.me.profilePhoto=true");
+ assert(run('profileAvatar()').includes('referrerpolicy="no-referrer" hidden'));
+ const avatar=run('loadAvatar()');assert.equal(requests.at(-1)[0],'profilePhoto');
+ pending.resolve('data:image/jpeg;base64,AAAA');await avatar;
+ assert.equal(img.src,'data:image/jpeg;base64,AAAA');assert(img.hidden);
+ img.onload();assert(!img.hidden);
+ img.onerror();assert.equal(img.src,'https://lh3.googleusercontent.com/test-photo');assert(img.hidden);
+ img.onload();assert(!img.hidden);img.onerror();assert(img.hidden,'initials remain when both images fail');
+ run("data.me.profilePhoto=false;data.me.googlePicture='https://not-google.example/test'");
+ assert(!run('profileAvatar()').includes('<img'),'unexpected image host is refused');
+ run("data.me.profilePhoto=true;data.me.googlePicture='https://lh3.googleusercontent.com/test-photo'");
+ const late=run('loadAvatar()');run("session='new-session'");img.src='';
+ pending.resolve('data:image/jpeg;base64,AAAA');await late;assert.equal(img.src,'','late photo from other session ignored');
+ console.log('PASS: role-appropriate home actions, current community aggregates, offline/failure handling, session guard, offline hero asset, profile photo fallback.');
 })().catch(e=>{console.error(e);process.exit(1)});
