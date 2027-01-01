@@ -84,3 +84,26 @@ Do not merge the page until Bill has deployed the compatible backend. Make a cop
 5. The custom profile photo is private to the lending app; a verified Google account picture is the fallback. Shared custom photos across apps require a separately agreed planner API. Existing installations may need to remove and reinstall the app to refresh their OS icon/name.
 
 Rollback: do not deploy the old schema-19 script after migration without a coordinated data rollback. The page can be reverted independently while keeping the v20 backend. Keep the pre-migration Sheet copy and coordinate any database restoration so new live records are not lost.
+
+### Schema 21 — additional equipment categories (stage 1)
+
+This is a library-only addition; the Trip Planner still reads and writes the original
+`category` column. Existing listings keep that category. The additional column starts
+empty, and planner/older app saves without the additional categories field preserve them.
+
+1. Make a copy of the live lending library Sheet as a backup.
+2. After this backend PR is merged, replace the complete `Schema.gs`, `Code.gs`,
+   `Inventory.gs`, and `Api.gs` files in the live Apps Script project with the versions
+   from main. Save all four files.
+3. Select and run `runMigrationV21` from the editor. It checks existing headers and
+   refuses to overwrite unrelated cells; proceed only after the success message.
+4. Immediately deploy a new version of the existing deployment (Manage deployments,
+   pencil, New version, Deploy). Do not create a new deployment. Use the library owner's
+   account. The old deployed script expects schema 20, so the library may be temporarily
+   unavailable between migration and deployment.
+5. Check that you can sign in, open an existing listing, and update/list a Gear Shed
+   item. The category selector is a separate frontend release after this check.
+
+The existing category remains the primary category for the Planner and category analytics
+so inventory and loans are not counted twice. Extra categories will be used for library
+catalogue browsing and filtering. No changes to the Trip Planner project are required.
