@@ -67,10 +67,20 @@ function commitGearPhotos_(g,p){
  }catch(e){created.forEach(trashPhoto_);throw e;}
  const current=new Set(PHOTO_FIELDS_.map(k=>g[k]));old.filter(id=>id&&!current.has(id)).forEach(trashPhoto_);
 }
+// The primary category remains exactly as before. Extra categories are local to the library.
+function extraCategories_(g){
+ try{const a=JSON.parse(String(g.additionalCategories||'[]'));return Array.isArray(a)?[...new Set(a.filter(x=>typeof x==='string'&&x&&x!==g.category))]:[];}catch(_){return [];}
+}
+function gearCategories_(g){return [...new Set([g.category,...extraCategories_(g)].filter(Boolean))];}
+function nextExtraCategories_(g,p,allowed){
+ const additions=p.additionalCategories===undefined?extraCategories_(g):p.additionalCategories;
+ if(p.additionalCategories!==undefined)assert_(Array.isArray(additions)&&additions.length<=allowed.length&&additions.every(x=>typeof x==='string'&&allowed.includes(x)),'Choose valid additional categories.');
+ return JSON.stringify([...new Set(additions.filter(x=>x!==p.category&&allowed.includes(x)))]);
+}
 function saveGear_(m,p){assert_(core_(m)&&eligible_(m),'Core membership and agreement required.');let g=p.id?find_('Inventory',p.id):{id:id_(),ownerId:m.id,status:'Available',archived:false,quantity:1,maintenanceQuantity:0};owner_(m,g);
- assert_(!g.archived,'Item archived.');const before={...g},rs=all_('Reservations'),blocks=all_('Blackouts');assert_(all_('Categories').some(c=>c.name===p.category),'Choose category.');assert_(CONDITIONS.includes(p.condition),'Invalid condition.');assert_(['Private','Core','All'].includes(p.access),'Invalid access.');
+ assert_(!g.archived,'Item archived.');const before={...g},rs=all_('Reservations'),blocks=all_('Blackouts');const allowed=all_('Categories').map(c=>c.name);assert_(allowed.includes(p.category),'Choose category.');const additionalCategories=nextExtraCategories_(g,p,allowed);assert_(CONDITIONS.includes(p.condition),'Invalid condition.');assert_(['Private','Core','All'].includes(p.access),'Invalid access.');
  if(p.replacementCAD!==''&&p.replacementCAD!=null)assert_(Number.isFinite(Number(p.replacementCAD))&&Number(p.replacementCAD)>=0,'Invalid value.');
- Object.assign(g,{manufacturer:requiredText_(p.manufacturer,100),product:requiredText_(p.product,150),category:p.category,size:optionalText_(p.size,80),description:optionalText_(p.description),condition:p.condition,access:p.access,replacementCAD:p.replacementCAD===''?'':Number(p.replacementCAD),components:optionalText_(p.components),instructions:optionalText_(p.instructions),storage:optionalText_(p.storage,100),notes:optionalText_(p.notes)});
+ Object.assign(g,{manufacturer:requiredText_(p.manufacturer,100),product:requiredText_(p.product,150),category:p.category,additionalCategories,size:optionalText_(p.size,80),description:optionalText_(p.description),condition:p.condition,access:p.access,replacementCAD:p.replacementCAD===''?'':Number(p.replacementCAD),components:optionalText_(p.components),instructions:optionalText_(p.instructions),storage:optionalText_(p.storage,100),notes:optionalText_(p.notes)});
  const centres=all_('Handover Centres').filter(x=>x.memberId===m.id);assert_(centres.length,'Add at least one handover centre in your profile.');
  g.quantity=integerQty_(p.quantity===undefined?qty_(g):p.quantity);
  g.maintenanceQuantity=integerQty_(p.maintenanceQuantity===undefined?maintenanceQty_(before):p.maintenanceQuantity,0,g.quantity,'Maintenance quantity');
