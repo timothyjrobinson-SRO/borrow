@@ -33,7 +33,7 @@ async function perform(name,p,msg='Saved',next=''){
  if(busy)return;loading(true);
  try{await rpc('action',session,name,p);await refresh();loading(false);
   const updated=['reservation','transfer'].includes(name)?res(p.id):null;
-  if(updated){if(name==='reservation'&&p.action==='Approve'&&pickupByMe(updated))arrange(updated,'pickup',true);else if(name==='reservation'&&p.action==='Approve extension'&&returnByMe(updated))arrange(updated,'return',true);else if(name==='reservation'&&p.action==='Arrange'&&next==='return'&&updated.status==='Approved'&&updated.pickupAt&&!updated.returnAt&&returnByMe(updated))arrange(updated,'return',true);else reservationDetail(updated);}
+  if(updated){if(name==='reservation'&&['Approve','Reschedule pickup'].includes(p.action)&&pickupByMe(updated))arrange(updated,'pickup',true);else if(name==='reservation'&&p.action==='Approve extension'&&returnByMe(updated))arrange(updated,'return',true);else if(name==='reservation'&&p.action==='Arrange'&&next==='return'&&updated.status==='Approved'&&updated.pickupAt&&!updated.returnAt&&returnByMe(updated))arrange(updated,'return',true);else reservationDetail(updated);}
   else closeDrawer();if(name==='saveGear')pics.clear();toast(msg);
  }catch(e){toast(err(e),true);}finally{loading(false);}
 }
@@ -161,29 +161,31 @@ function returnByMe(r){return isCore()&&r.returnCustodyState!=='Requested'&&(r.r
 function involvedCustody(r){return pickupByMe(r)||returnByMe(r)||isCore()&&r.returnCustodyState==='Requested'&&r.returnCustodianId===data.me.id;}
 function dashboardTasks(){
  const mine=data.reservations||[],owner=r=>isCore()&&r.gearOwner===data.me.id,borrower=r=>r.borrowerId===data.me.id;
- return mine.filter(r=>isCore()&&r.returnCustodyState==='Requested'&&r.returnCustodianId===data.me.id||returnByMe(r)&&r.status==='Return pending'||pickupByMe(r)&&r.status==='Approved'&&!r.pickupAt||owner(r)&&(r.status==='Pending'||reservationActive(r)&&r.extensionStatus==='Pending'||r.status==='Return pending'||r.status==='Approved'&&!r.pickupAt&&!r.transferFrom||reservationActive(r)&&!r.returnAt||r.status==='Approved'&&r.transferReleased&&r.transferReceived)||borrower(r)&&['Checked out','Return pending'].includes(r.status)&&!r.borrowerAcknowledged);
+ return mine.filter(r=>reservationException(r)?(cancellationPending(r)?owner(r):owner(r)||borrower(r)||pickupByMe(r)):
+ isCore()&&r.returnCustodyState==='Requested'&&r.returnCustodianId===data.me.id||returnByMe(r)&&r.status==='Return pending'||pickupByMe(r)&&r.status==='Approved'&&!r.pickupAt||owner(r)&&(r.status==='Pending'||reservationActive(r)&&r.extensionStatus==='Pending'||r.status==='Return pending'||r.status==='Approved'&&!r.pickupAt&&!r.transferFrom||reservationActive(r)&&!r.returnAt||r.status==='Approved'&&r.transferReleased&&r.transferReceived)||borrower(r)&&['Checked out','Return pending'].includes(r.status)&&!r.borrowerAcknowledged);
 }
 function dashboardTaskCount(){return dashboardTasks().length+(data.gear||[]).filter(g=>g.custodyMove&&(g.custodyMove.state==='Requested'&&g.custodyMove.from===data.me.id||g.custodyMove.state==='Released'&&g.custodyMove.to===data.me.id)).length;}
 function homePersonal(){
  const mine=(data.reservations||[]).filter(r=>r.borrowerId===data.me.id),active=r=>['Checked out','Return pending'].includes(r.status);
- const stats=[['Upcoming reservations',mine.filter(r=>r.status==='Approved').length,'My reservations'],['Active loans',mine.filter(active).length,'My reservations'],['Actions required',dashboardTaskCount(),'Dashboard'] ];
- if(isCore())stats.push(['Incoming requests',data.reservations.filter(r=>r.gearOwner===data.me.id&&r.status==='Pending').length,'Incoming requests']);
+ const stats=[['Upcoming reservations',mine.filter(r=>r.status==='Approved'&&!reservationException(r)).length,'My reservations'],['Active loans',mine.filter(active).length,'My reservations'],['Actions required',dashboardTaskCount(),'Dashboard'] ];
+ if(isCore())stats.push(['Incoming requests',data.reservations.filter(r=>r.gearOwner===data.me.id&&(r.status==='Pending'||cancellationPending(r))).length,'Incoming requests']);
  const recent=[...data.gear].reverse().filter(g=>g.access!=='Private'||g.ownerId===data.me.id).slice(0,4);
  const late=mine.filter(r=>active(r)&&(r.end<data.today||r.returnAt&&Date.parse(r.returnAt)<Date.now()));
  return (late.length?'<div class="note">'+esc(late.length)+' overdue loan'+(late.length===1?'':'s')+' '+btn('View loans','tab','My reservations')+'</div>':'')+'<h2 class="page-title">My activity</h2><div class="home-personal-grid">'+stats.map(([label,n,dest])=>'<button class="stat" data-act="tab" data-id="'+esc(dest)+'"><span class="n">'+n+'</span><span class="l">'+esc(label)+'</span></button>').join('')+'</div><div class="row"><h2 class="page-title">Recently added equipment</h2><span class="spacer"></span>'+btn('Browse all gear','browseAll')+'</div>'+(recent.length?'<div class="catalog">'+recent.map(card).join('')+'</div>':'<p class="empty">No equipment listed yet.</p>');
 }
 function dashboard(){
  const mine=data.reservations.filter(r=>r.borrowerId===data.me.id||r.gearOwner===data.me.id||involvedCustody(r)),owner=r=>r.gearOwner===data.me.id&&isCore(),active=r=>['Checked out','Return pending'].includes(r.status),soon=addDate(data.today,7);
- const attention=mine.filter(r=>owner(r)&&(r.status==='Pending'||r.extensionStatus==='Pending'&&reservationActive(r)||r.status==='Return pending'||r.transferReleased&&r.transferReceived&&r.status==='Approved')).map(r=>({r,label:r.status==='Pending'?'Review request':r.extensionStatus==='Pending'?'Review extension':r.status==='Return pending'?'Confirm return':'Review transfer'}));
+ const attention=mine.filter(r=>!reservationException(r)&&owner(r)&&(r.status==='Pending'||r.extensionStatus==='Pending'&&reservationActive(r)||r.status==='Return pending'||r.transferReleased&&r.transferReceived&&r.status==='Approved')).map(r=>({r,label:r.status==='Pending'?'Review request':r.extensionStatus==='Pending'?'Review extension':r.status==='Return pending'?'Confirm return':'Review transfer'}));
  attention.push(...mine.filter(r=>r.gearOwner!==data.me.id&&isCore()&&r.returnCustodyState==='Requested'&&r.returnCustodianId===data.me.id).map(r=>({r,label:'Respond to return request'})),...mine.filter(r=>r.gearOwner!==data.me.id&&returnByMe(r)&&r.status==='Return pending').map(r=>({r,label:'Confirm return'})));
  const borrowerTasks=mine.filter(r=>r.borrowerId===data.me.id&&active(r)&&!r.borrowerAcknowledged).map(r=>({r,label:'Acknowledge receipt'}));attention.push(...borrowerTasks);
- const arrangements=mine.filter(r=>reservationActive(r)&&(pickupByMe(r)&&r.status==='Approved'&&!r.pickupAt&&!r.transferFrom||returnByMe(r)&&!r.returnAt)).map(r=>({r,label:pickupByMe(r)&&r.status==='Approved'&&!r.pickupAt&&!r.transferFrom?'Arrange pickup':'Arrange return',kind:pickupByMe(r)&&r.status==='Approved'&&!r.pickupAt&&!r.transferFrom?'pickup':'return'}));
- const pickups=mine.filter(r=>r.status==='Approved'&&(r.pickupAt||r.transferAt)&&r.start<=soon).map(r=>({r,label:'View pickup'}));
+ attention.unshift(...mine.filter(r=>owner(r)&&cancellationPending(r)).map(r=>({r,label:'Review cancellation'})),...mine.filter(r=>missedPickup(r)&&!cancellationPending(r)&&(owner(r)||r.borrowerId===data.me.id||pickupByMe(r))).map(r=>({r,label:'Review missed pickup'})));
+ const arrangements=mine.filter(r=>!reservationException(r)&&reservationActive(r)&&(pickupByMe(r)&&r.status==='Approved'&&!r.pickupAt&&!r.transferFrom||returnByMe(r)&&!r.returnAt)).map(r=>({r,label:pickupByMe(r)&&r.status==='Approved'&&!r.pickupAt&&!r.transferFrom?'Arrange pickup':'Arrange return',kind:pickupByMe(r)&&r.status==='Approved'&&!r.pickupAt&&!r.transferFrom?'pickup':'return'}));
+ const pickups=mine.filter(r=>!reservationException(r)&&r.status==='Approved'&&(r.pickupAt||r.transferAt)&&r.start<=soon).map(r=>({r,label:'View pickup'}));
  const returns=mine.filter(r=>active(r)&&r.end>=data.today&&r.end<=soon&&(!r.returnAt||Date.parse(r.returnAt)>=Date.now())).map(r=>({r,label:'View return'}));
  const overdue=mine.filter(r=>active(r)&&(r.end<data.today||r.returnAt&&Date.parse(r.returnAt)<Date.now())).map(r=>({r,label:'Review overdue loan'}));
  const votes=(data.nominations||[]).filter(n=>n.status==='Pending'&&!(data.votes||[]).some(v=>v.nominationId===n.id&&v.voterId===data.me.id));
  function group(title,items){return '<h3 class="section-title">'+title+'</h3><div class="list">'+(items.map(({r,label,kind})=>'<div class="panel task-row"><div><strong>'+esc(r.gearName)+' · '+itemQty(r)+' ×</strong><p class="caption">'+esc(owner(r)?r.borrowerName:r.ownerName)+' · <span class="mono">'+esc(r.start)+' – '+esc(r.end)+'</span></p></div>'+btn(label,kind?'arrangeKind':'reservation',kind?r.id+'|'+kind:r.id)+'</div>').join('')||'<p class="empty">Nothing to do here.</p>')+'</div>';}
- const stats=[['Items in library',data.gear.length,'Catalogue'],['My reservations',mine.filter(r=>r.borrowerId===data.me.id&&(reservationActive(r)||r.status==='Pending')).length,'My reservations'],...(isCore()?[['Incoming requests',mine.filter(r=>owner(r)&&(r.status==='Pending'||reservationActive(r)&&r.extensionStatus==='Pending')).length,'Incoming requests'],['Nominations awaiting vote',votes.length,'Members']]:[])];
+ const stats=[['Items in library',data.gear.length,'Catalogue'],['My reservations',mine.filter(r=>r.borrowerId===data.me.id&&(reservationActive(r)||r.status==='Pending')).length,'My reservations'],...(isCore()?[['Incoming requests',mine.filter(r=>owner(r)&&(r.status==='Pending'||cancellationPending(r)||reservationActive(r)&&r.extensionStatus==='Pending')).length,'Incoming requests'],['Nominations awaiting vote',votes.length,'Members']]:[])];
  return '<h2 class="page-title home-dashboard-title">My dashboard</h2><div class="stats">'+stats.map(t=>'<button class="stat" data-act="tab" data-id="'+t[2]+'"><span class="n">'+t[1]+'</span><span class="l">'+t[0]+'</span></button>').join('')+'</div>'+group('Needs your attention',attention)+(votes.length?'<div class="panel"><strong>Guest nominations awaiting your vote</strong><div class="row">'+votes.map(n=>btn(n.name,'nomination',n.id)).join('')+'</div></div>':'')+batchArrangements(mine)+group('Arrangements required',arrangements)+group('Upcoming pickups',pickups)+group('Upcoming returns',returns)+group('Overdue',overdue)+(isCore()?'<h3 class="section-title">Custody transfers</h3>'+ (data.gear.filter(g=>g.custodyMove).map(g=>'<div class="panel row"><strong>'+esc(g.product)+'</strong>'+custodyMoveControls(g)+'</div>').join('')||'<p class="empty">No transfers waiting.</p>'):'')+(isCore()?'<h3 class="section-title">Equipment in my temporary custody</h3>'+ (data.gear.filter(g=>!own(g)&&g.custodians?.some(c=>c.memberId===data.me.id&&c.quantity)).map(g=>'<div class="panel row"><strong>'+esc(g.product)+'</strong><span class="caption">'+g.custodians.find(c=>c.memberId===data.me.id).quantity+' units</span>'+btn('View equipment','gear',g.id)+'</div>').join('')||'<p class="empty">No equipment in your temporary custody.</p>'):'');
 }
 function dayNumber(d){return Date.parse(d+'T00:00:00Z')/86400000;}
@@ -285,7 +287,7 @@ function lendingRows(){
  return [...rows.values()];
 }
 function lendingDeadline(r){const phase=lendingPhase(r);return String(phase===LENDING_STAGES[0]?r.start:phase===LENDING_STAGES[1]||phase===LENDING_STAGES[2]?r.pickupAt||r.transferAt||r.start:r.returnAt||r.end);}
-function lendingLate(r){return ['Checked out','Return pending'].includes(r.status)&&(r.end<data.today||r.returnAt&&Date.parse(r.returnAt)<Date.now());}
+function lendingLate(r){return missedPickup(r)|| ['Checked out','Return pending'].includes(r.status)&&(r.end<data.today||r.returnAt&&Date.parse(r.returnAt)<Date.now());}
 function lendingGroups(rs){
  const groups=new Map();
  for(const r of rs){const phase=lendingPhase(r);if(!phase)continue;const key=JSON.stringify([phase,r.gearOwner,r.borrowerId,r.basketId||r.id]);if(!groups.has(key))groups.set(key,{phase,items:[]});groups.get(key).items.push(r);}
@@ -294,7 +296,7 @@ function lendingGroups(rs){
 function lendingHolder(r){return ['Pending','Approved'].includes(r.status)?r.pickupCustodianId||r.gearOwner:r.returnCustodyState==='Requested'?r.returnCustodianId||r.pickupCustodianId||r.gearOwner:r.returnCustodianId||r.pickupCustodianId||r.gearOwner;}
 function lendingCard(group){
  const {items,phase,overdue}=group,r=items[0],qty=items.reduce((n,x)=>n+itemQty(x),0),dates=[...new Set(items.map(x=>x.start+' – '+x.end))];
- return '<article class="lending-card"><details><summary><strong>'+esc(r.borrowerName||'Borrower')+'</strong>'+(r.purpose?'<span class="caption">'+esc(r.purpose)+'</span>':'')+'<span class="caption">'+esc(dates.length===1?dates[0]:'Different reservation dates')+' · '+qty+' units · '+items.length+' listing'+(items.length===1?'':'s')+'</span><span class="caption">Owner: '+esc(r.ownerName)+'</span>'+(overdue?'<span class="pill danger">Overdue return</span>':'')+(items.some(x=>x.extensionStatus==='Pending')?'<span class="pill warn">Extension requested</span>':'')+(items.some(x=>x.returnCustodyState==='Requested')?'<span class="pill warn">Return recipient pending</span>':'')+'<span class="lending-preview">'+items.map(x=>esc(x.gearName)+' × '+itemQty(x)).join(' · ')+'</span></summary><div class="lending-lines">'+items.map(x=>'<div class="lending-line"><strong>'+esc(x.gearName)+' × '+itemQty(x)+'</strong><span class="caption">'+esc(x.start)+' – '+esc(x.end)+'</span>'+(x.pickupCustodianName?'<span class="caption">Pickup: '+esc(x.pickupCustodianName)+(x.pickupCentre?' · '+esc(x.pickupCentre):'')+'</span>':'')+(x.returnCustodianName?'<span class="caption">Return: '+esc(x.returnCustodianName)+(x.returnCentre?' · '+esc(x.returnCentre):'')+'</span>':'')+((x.pickupAt||x.transferAt)&&phase===LENDING_STAGES[2]?'<span class="caption">'+esc(formatHandoverDate(x.pickupAt||x.transferAt))+(x.transferFrom?' · Direct transfer':'')+'</span>':'')+(x.returnAt&&['Checked out','Return pending'].includes(phase)?'<span class="caption">'+esc(formatHandoverDate(x.returnAt))+'</span>':'')+(lendingLate(x)?'<span class="pill danger">Overdue</span>':'')+(x.overviewOnly?'<span class="caption">Read only · Managed by the owner or designated handover member</span>':btn('View reservation','reservation',x.id))+'</div>').join('')+'</div></details></article>';
+ return '<article class="lending-card"><details><summary><strong>'+esc(r.borrowerName||'Borrower')+'</strong>'+(r.purpose?'<span class="caption">'+esc(r.purpose)+'</span>':'')+'<span class="caption">'+esc(dates.length===1?dates[0]:'Different reservation dates')+' · '+qty+' units · '+items.length+' listing'+(items.length===1?'':'s')+'</span><span class="caption">Owner: '+esc(r.ownerName)+'</span>'+(items.some(missedPickup)?'<span class="pill danger">Missed pickup</span>':'')+(items.some(cancellationPending)?'<span class="pill warn">Cancellation requested</span>':'')+(items.some(x=>!missedPickup(x)&&lendingLate(x))?'<span class="pill danger">Overdue return</span>':'')+(items.some(x=>x.extensionStatus==='Pending')?'<span class="pill warn">Extension requested</span>':'')+(items.some(x=>x.returnCustodyState==='Requested')?'<span class="pill warn">Return recipient pending</span>':'')+'<span class="lending-preview">'+items.map(x=>esc(x.gearName)+' × '+itemQty(x)).join(' · ')+'</span></summary><div class="lending-lines">'+items.map(x=>'<div class="lending-line"><strong>'+esc(x.gearName)+' × '+itemQty(x)+'</strong><span class="caption">'+esc(x.start)+' – '+esc(x.end)+'</span>'+(x.pickupCustodianName?'<span class="caption">Pickup: '+esc(x.pickupCustodianName)+(x.pickupCentre?' · '+esc(x.pickupCentre):'')+'</span>':'')+(x.returnCustodianName?'<span class="caption">Return: '+esc(x.returnCustodianName)+(x.returnCentre?' · '+esc(x.returnCentre):'')+'</span>':'')+((x.pickupAt||x.transferAt)&&phase===LENDING_STAGES[2]?'<span class="caption">'+esc(formatHandoverDate(x.pickupAt||x.transferAt))+(x.transferFrom?' · Direct transfer':'')+'</span>':'')+(x.returnAt&&['Checked out','Return pending'].includes(phase)?'<span class="caption">'+esc(formatHandoverDate(x.returnAt))+'</span>':'')+(missedPickup(x)?'<span class="pill danger">Missed pickup</span>':'')+(cancellationPending(x)?'<span class="pill warn">Cancellation requested</span>':'')+(!missedPickup(x)&&lendingLate(x)?'<span class="pill danger">Overdue</span>':'')+(x.overviewOnly?'<span class="caption">Read only · Managed by the owner or designated handover member</span>':btn('View reservation','reservation',x.id))+'</div>').join('')+'</div></details></article>';
 }
 function lendingBoard(){
  if(!isCore())return '';
@@ -362,19 +364,30 @@ function confirmationView(){
  return '<section class="panel trip-confirmation" role="status"><h2 class="page-title">Borrowing requests submitted</h2><p class="mono">'+esc(start)+' – '+esc(end)+'</p><p>'+status('Pending')+' · Awaiting owner approval for each item.</p>'+groupByOwner(items).map(group=>'<h3>'+esc(group.name)+'</h3><ul>'+group.items.map(g=>'<li>'+esc(g.product)+' · '+esc(g.quantity)+' ×</li>').join('')+'</ul>').join('')+'<p>Track each request below. Once approved, your equipment owners will arrange pickup and return with you.</p>'+btn('Dismiss confirmation','dismissTripConfirmation')+'</section>';
 }
 function masterCalendar(){const y=month.getFullYear(),m=month.getMonth(),n=new Date(y,m+1,0).getDate();return '<h2 class="page-title">Reservation calendar</h2><div class="calendar-nav">'+btn('Previous','prevMaster')+'<strong>'+month.toLocaleDateString('en-CA',{month:'long',year:'numeric'})+'</strong>'+btn('Next','nextMaster')+'</div><div class="table-wrap"><table><thead><tr><th>Equipment</th>'+Array.from({length:n},(_,i)=>'<th class="mono">'+(i+1)+'</th>').join('')+'</tr></thead><tbody>'+data.gear.map(g=>'<tr><td>'+esc(g.product)+'</td>'+Array.from({length:n},(_,i)=>{const d=y+'-'+String(m+1).padStart(2,'0')+'-'+String(i+1).padStart(2,'0');const phase=dateStatus(g,d,false),c=dateCounts(g,d);return '<td title="'+esc(phase+': '+c.free+' of '+c.total+' available')+'" class="master-date date-'+phase.toLowerCase()+(d===data.today?' today':'')+'">'+(phase==='Past'?'':c.free)+'</td>';}).join('')+'</tr>').join('')+'</tbody></table></div><p class="caption">Numbers show available units per day; past dates are grey.</p><h3 class="section-title">My handover appointments</h3>'+reservationList(data.reservations.filter(r=>r.pickupAt||r.returnAt),'',true);}
+// Keep the status in the database unchanged; missed pickup is a derived exception.
+function uncollected(r){return ['Pending','Approved'].includes(r.status)&&!r.actualCheckout&&!r.transferReleased&&!r.transferReceived;}
+function missedPickup(r){const at=r.transferFrom&&r.transferAt?r.transferAt:r.pickupAt||r.transferAt;return r.status==='Approved'&&uncollected(r)&&Boolean(typeof r.missedPickup==='boolean'?r.missedPickup:r.start<data.today||at&&Date.parse(at)<Date.now());}
+function cancellationPending(r){return uncollected(r)&&r.cancellationStatus==='Pending';}
+function reservationException(r){return cancellationPending(r)||missedPickup(r);}
+function lateCancellation(r){
+ // Match server Toronto midnight cutoff for an unscheduled pickup, including DST.
+ let at=Date.parse(r.pickupAt);
+ if(!r.pickupAt){const utc=Date.parse(r.start+'T00:00:00Z');at=[4,5].map(h=>utc+h*3600000).find(t=>returnDate(t)===r.start&&torontoTime(t)==='00:00');}
+ return at-Date.now()<Number(r.policyCancel||data.settings.cancelHours)*3600000;
+}
 function reservationActive(r){return ['Approved','Checked out','Return pending'].includes(r.status);}
-function reservationBadge(r){return status(r.status)+(r.extensionStatus==='Pending'&&reservationActive(r)?' <span class="pill warn">Extension requested</span>':'');}
+function reservationBadge(r){return status(r.status)+(cancellationPending(r)?' <span class="pill warn">Cancellation requested</span>':'')+(missedPickup(r)?' <span class="pill danger">Missed pickup</span>':'')+(r.extensionStatus==='Pending'&&reservationActive(r)?' <span class="pill warn">Extension requested</span>':'');}
 function incomingBatches(rs){
  const b=new Map();for(const r of rs){const key=JSON.stringify([r.borrowerId,r.basketId||r.id,r.start,r.end]);if(!b.has(key))b.set(key,[]);b.get(key).push(r);}return [...b.values()];
 }
-function arrangementBatches(rs,k){return incomingBatches(rs.filter(r=>reservationActive(r)&&!r[k+'At']&&!r.transferFrom&&(k==='pickup'?r.status==='Approved'&&pickupByMe(r):returnByMe(r)))).filter(g=>g.length>1);}
+function arrangementBatches(rs,k){return incomingBatches(rs.filter(r=>!reservationException(r)&&reservationActive(r)&&!r[k+'At']&&!r.transferFrom&&(k==='pickup'?r.status==='Approved'&&pickupByMe(r):returnByMe(r)))).filter(g=>g.length>1);}
 function batchArrangements(rs){return ['pickup','return'].flatMap(k=>arrangementBatches(rs,k).map(group=>'<div class="panel row"><strong>'+esc(group[0].borrowerName)+' · '+group.length+' items</strong><span class="caption mono">'+esc(k==='pickup'?group[0].start:group[0].end)+'</span>'+btn('Arrange shared '+k,'arrangeBatch',group[0].id+'|'+k)+'</div>')).join('');}
 function incomingView(){
- const rs=data.reservations.filter(r=>r.gearOwner===data.me.id),pending=rs.filter(r=>r.status==='Pending');
- return '<h2 class="page-title">Incoming requests and loans</h2>'+(pending.length?'<h3 class="section-title">Awaiting approval</h3>'+incomingBatches(pending).map(group=>{const r=group[0];return '<section class="panel request-batch"><h3>'+esc(r.borrowerName)+'</h3><p class="caption mono">'+esc(r.start)+' – '+esc(r.end)+'</p><p>'+esc(r.purpose)+'</p>'+group.map(x=>'<div class="row batch-line"><strong>'+esc(x.gearName)+' × '+itemQty(x)+'</strong><span class="spacer"></span>'+btn('Review','reservation',x.id)+btn('Decline','resAct',x.id+'|Decline')+'</div>').join('')+btn(group.length===1?'Approve request':'Approve all '+group.length+' requests','approveBatch',r.id,'primary')+'</section>';}).join(''):'<p class="empty">No requests awaiting approval.</p>')+batchArrangements(data.reservations.filter(r=>r.gearOwner===data.me.id||involvedCustody(r)))+reservationList(rs.filter(r=>r.status!=='Pending'||involvedCustody(r)&&r.gearOwner!==data.me.id));
+ const rs=data.reservations.filter(r=>r.gearOwner===data.me.id),pending=rs.filter(r=>r.status==='Pending'&&!cancellationPending(r));
+ return '<h2 class="page-title">Incoming requests and loans</h2>'+(pending.length?'<h3 class="section-title">Awaiting approval</h3>'+incomingBatches(pending).map(group=>{const r=group[0];return '<section class="panel request-batch"><h3>'+esc(r.borrowerName)+'</h3><p class="caption mono">'+esc(r.start)+' – '+esc(r.end)+'</p><p>'+esc(r.purpose)+'</p>'+group.map(x=>'<div class="row batch-line"><strong>'+esc(x.gearName)+' × '+itemQty(x)+'</strong><span class="spacer"></span>'+btn('Review','reservation',x.id)+btn('Decline','resAct',x.id+'|Decline')+'</div>').join('')+btn(group.length===1?'Approve request':'Approve all '+group.length+' requests','approveBatch',r.id,'primary')+'</section>';}).join(''):'<p class="empty">No requests awaiting approval.</p>')+batchArrangements(data.reservations.filter(r=>r.gearOwner===data.me.id||involvedCustody(r)))+reservationList(rs.filter(r=>r.status!=='Pending'||cancellationPending(r)||involvedCustody(r)&&r.gearOwner!==data.me.id));
 }
 async function approveBatch(id){
- const pending=data.reservations.filter(r=>r.gearOwner===data.me.id&&r.status==='Pending'),group=incomingBatches(pending).find(g=>g.some(r=>r.id===id));
+ const pending=data.reservations.filter(r=>r.gearOwner===data.me.id&&r.status==='Pending'&&!cancellationPending(r)),group=incomingBatches(pending).find(g=>g.some(r=>r.id===id));
  if(!isCore()||!group||savedAt||busy)return;
  if(!confirm('Approve '+group.length+' request(s) for '+group[0].borrowerName+'? Each item is checked against the current availability.'))return;
  const failures=[];let succeeded=0;loading(true);
@@ -383,8 +396,8 @@ async function approveBatch(id){
 }
 function reservationList(rs,title='',compact=false){
  const card=r=>'<div class="panel"><div class="row"><strong>'+esc(r.gearName)+' <span class="mono">× '+itemQty(r)+'</span></strong><span class="spacer"></span>'+reservationBadge(r)+'</div><p class="caption">'+esc(r.gearOwner===data.me.id?'Borrower: '+r.borrowerName:'Owner: '+r.ownerName)+' · <span class="mono">'+esc(r.start)+' – '+esc(r.end)+'</span></p>'+(r.pickupAt?'<p>Pickup: '+esc(formatHandoverDate(r.pickupAt))+' '+esc(r.pickupCentre)+'</p>':'')+(r.returnAt?'<p>Return: '+esc(formatHandoverDate(r.returnAt))+' '+esc(r.returnCentre)+'</p>':'')+btn('View reservation','reservation',r.id)+'</div>';
- const groups=[['Pending requests',['Pending'],false],['Upcoming reservations',['Approved'],false],['Active loans',['Checked out','Return pending'],false],['Completed reservations',['Returned'],true],['Cancelled and declined',['Cancelled','Declined'],true]];
- return (title?'<h2 class="page-title">'+esc(title)+'</h2>':'')+(rs.length?groups.map(([label,states,collapsed])=>{const group=rs.filter(r=>states.includes(r.status)).sort((a,b)=>String(a.start).localeCompare(String(b.start)));if(!group.length)return '';const items='<div class="list">'+group.map(card).join('')+'</div>';return collapsed?'<details class="reservation-group"><summary>'+label+' <span class="mono">('+group.length+')</span></summary>'+items+'</details>':'<h3 class="section-title">'+label+' <span class="mono">('+group.length+')</span></h3>'+items;}).join(''):'<p class="empty">Nothing here.</p>');
+ const groups=[['Cancellation requests',['Pending','Approved'],false,cancellationPending],['Missed pickups',['Approved'],false,r=>missedPickup(r)&&!cancellationPending(r)],['Pending requests',['Pending'],false],['Upcoming reservations',['Approved'],false],['Active loans',['Checked out','Return pending'],false],['Completed reservations',['Returned'],true],['Cancelled and declined',['Cancelled','Declined'],true]];
+ return (title?'<h2 class="page-title">'+esc(title)+'</h2>':'')+(rs.length?groups.map(([label,states,collapsed,include])=>{const group=rs.filter(r=>states.includes(r.status)&&(include?include(r):!reservationException(r))).sort((a,b)=>String(a.start).localeCompare(String(b.start)));if(!group.length)return '';const items='<div class="list">'+group.map(card).join('')+'</div>';return collapsed?'<details class="reservation-group"><summary>'+label+' <span class="mono">('+group.length+')</span></summary>'+items+'</details>':'<h3 class="section-title">'+label+' <span class="mono">('+group.length+')</span></h3>'+items;}).join(''):'<p class="empty">Nothing here.</p>');
 }
 function reservationEmail(r){return String(((r.gearOwner===data.me.id||involvedCustody(r))?r.borrowerEmail:r.ownerEmail)||'').trim();}
 function nativeLinks(r){
@@ -411,7 +424,7 @@ function arrangementView(r,k){
  let link=at?mapsHref(location,centre):'',direct=isMapsLink(location);
  if(place){link='https:\/\/www.google.com/maps/search/?api=1&query='+encodeURIComponent(location||centre||'Meeting location')+'&query_place_id='+encodeURIComponent(place);direct=true;}
  if(pin){link='https:\/\/www.google.com/maps/search/?api=1&query='+encodeURIComponent(pin);direct=true;}
- const canEdit=(k==='pickup'?pickupByMe(r):returnByMe(r))&&reservationActive(r)&&(k==='return'||r.status==='Approved');
+ const canEdit=!reservationException(r)&&(k==='pickup'?pickupByMe(r):returnByMe(r))&&reservationActive(r)&&(k==='return'||r.status==='Approved');
  return '<section class="handover-summary"><div class="row"><h3>'+esc(k==='pickup'?'Pickup':'Return')+'</h3><span class="spacer"></span>'+(canEdit&&at?btn('Edit','arrangeKind',r.id+'|'+k,'small'):'')+'</div>'+(at?'<p><span class="mono">'+esc(formatHandoverDate(at))+'</span><br>'+esc(centre)+(location?'<br>'+esc(isMapsLink(location)?'Saved Google Maps location':location):'')+'</p>':'<p>Not arranged</p>')+(link?'<a class="btn" href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">'+(direct?'Open in Google Maps':'Search in Google Maps')+'</a>':'')+(notes?'<p>'+esc(notes)+'</p>':'')+'</section>';
 }
 function formatHandoverDate(v){return new Date(v).toLocaleString('en-CA',{timeZone:'America/Toronto',dateStyle:'medium',timeStyle:'short'})+' ET';}
@@ -437,7 +450,7 @@ function reservationDetail(r){
  if(canExtend&&!ext){if(b&&approved){primary=btn('Request extension','requestExtension',r.id,'primary');}else more+=btn('Request extension','requestExtension',r.id);}
  if(b&&ext)more+=btn('Withdraw extension','resAct',r.id+'|Withdraw extension');
  if(o&&ext){if(primary)more+=primary.replace('btn primary','btn ');primary=btn('Approve extension','resAct',r.id+'|Approve extension','primary');secondary=btn('Decline extension','resAct',r.id+'|Decline extension');}
- if(b&&(pending||approved))more+=btn('Cancel request','resAct',r.id+'|Cancel');
+ if(b&&uncollected(r)&&!cancellationPending(r)){const late=data.schemaVersion>=22&&lateCancellation(r);more+=late?btn('Request cancellation','requestCancellation',r.id):btn('Cancel request','resAct',r.id+'|Cancel');}
  if(o&&(pending||approved))more+=btn('Owner cancellation','ownerCancel',r.id);
  if(r.transferFrom&&approved){if(b&&r.transferReleased&&!r.transferReceived)primary=btn('Confirm transfer receipt','transferReceive',r.id,'primary');if(!b&&!o&&!r.transferReleased)primary=btn('Confirm handover','transferRelease',r.id,'primary');}
  if(o&&r.actualCheckout&&!r.strikeId&&data.members?.some(m=>m.id===r.borrowerId&&m.role==='Guest'))more+=btn('Record disrupted reservation','strike',r.id,'danger');
@@ -445,8 +458,17 @@ function reservationDetail(r){
  if(o&&active&&data.schemaVersion>=20&&!(r.returnCustodyState==='Accepted'&&r.returnAt)){more+=btn(['Requested','Accepted'].includes(r.returnCustodyState)?'Cancel alternate return recipient':'Authorize alternate return recipient',['Requested','Accepted'].includes(r.returnCustodyState)?'cancelCustody':'authorizeCustody',r.id);}
  if(isCore()&&active&&r.returnCustodyState==='Requested'&&r.returnCustodianId===data.me.id){primary=btn('Accept return responsibility','respondCustody',r.id+'|Accept','primary');secondary=btn('Decline','respondCustody',r.id+'|Decline');}
  if(r.returnCustodyState==='Requested')notice='Awaiting acceptance by the designated core member.';
+ const exception=cancellationPending(r)?'<section class="note"><strong>Cancellation requested</strong>'+(r.cancellationNote?'<p>'+esc(r.cancellationNote)+'</p>':'')+'<p class="caption">The reservation remains in effect until the owner approves cancellation.</p></section>':missedPickup(r)?'<section class="note"><strong>Missed pickup</strong><p>The equipment has not been checked out. Agree new dates or cancel the reservation; it has not been automatically cancelled.</p></section>':'';
+ if(data.schemaVersion>=22&&reservationException(r)){
+  primary='';secondary='';more='';
+  if(cancellationPending(r)){notice='';if(o){primary=btn('Approve cancellation','resAct',r.id+'|Approve cancellation','primary');secondary=btn('Decline cancellation','resAct',r.id+'|Decline cancellation');}else if(b)primary=btn('Withdraw cancellation request','resAct',r.id+'|Withdraw cancellation','primary');}
+  else {notice='';if(o&& !r.transferFrom){primary=btn('Reschedule pickup','reschedulePickup',r.id,'primary');secondary=btn('Cancel reservation','ownerCancel',r.id);}
+  else if(o){primary=btn('Cancel reservation','ownerCancel',r.id,'primary');notice='Direct transfers must be cancelled and rebooked.';}
+  else if(b)primary=lateCancellation(r)?btn('Request cancellation','requestCancellation',r.id,'primary'):btn('Cancel request','resAct',r.id+'|Cancel','primary');
+  if(pickupByMe(r)&&r.start===data.today&&!r.transferFrom&&r.pickupAt){if(!primary)primary=btn('Confirm checkout','checkout',r.id,'primary');else more+=btn('Confirm checkout','checkout',r.id);}}
+ }
  const extension=ext?'<section class="note"><strong>Extension requested</strong><p>Proposed return: <span class="mono">'+esc(r.extensionEnd)+'</span></p>'+(r.extensionNote?'<p>'+esc(r.extensionNote)+'</p>':'')+'<p class="caption">The current return date remains in effect until approved.</p></section>':'';
- openDrawer(r.gearName,'<div class="row">'+reservationBadge(r)+'</div><p>Quantity booked: <strong class="mono">'+itemQty(r)+'</strong></p><p>Borrower: '+esc(r.borrowerName)+'<br>Owner: '+esc(r.ownerName)+(r.pickupCustodianId&&r.pickupCustodianId!==r.gearOwner?'<br>Pickup with: '+esc(r.pickupCustodianName):'')+(r.returnCustodianName&&r.returnCustodianId!==r.gearOwner&&r.returnCustodyState!=='Requested'?'<br>Return to: '+esc(r.returnCustodianName):'')+'</p><p class="mono">'+esc(r.start)+' – '+esc(r.end)+'</p>'+reservationProgress(r)+extension+(notice?'<p class="caption">'+esc(notice)+'</p>':'')+'<div class="row reservation-primary">'+primary+secondary+'</div><p>Purpose: '+esc(r.purpose)+'<br>Preferred centre: '+esc(r.preferredCentre)+'</p>'+nativeLinks(r)+(more?'<details class="reservation-more"><summary>More options</summary><div class="row">'+more+'</div></details>':'')+'<h3 class="section-title">Agreed arrangements</h3>'+['pickup','return'].map(k=>arrangementView(r,k)).join('')+(r.transferFrom?'<p>Direct transfer: '+esc(r.transferLocation)+' · '+esc(r.transferAt)+'<br>Outgoing: '+esc(r.transferOutgoingName)+'<br>'+esc(r.transferReleased?'Handover confirmed':'Handover pending')+' · '+esc(r.transferReceived?'Receipt confirmed':'Receipt pending')+'</p>':'')+(r.actualCheckout?'<p>Checked out: '+esc(formatHandoverDate(r.actualCheckout))+' · '+esc(r.checkoutCondition)+'</p>':'')+(r.actualReturn?'<p>Returned: '+esc(formatHandoverDate(r.actualReturn))+' · '+esc(r.returnCondition)+(r.maintenanceReturned!==''&&r.maintenanceReturned!=null?' · '+Number(r.maintenanceReturned)+' placed in maintenance':'')+'</p>':'')+reservationTimeline(r));
+ openDrawer(r.gearName,'<div class="row">'+reservationBadge(r)+'</div><p>Quantity booked: <strong class="mono">'+itemQty(r)+'</strong></p><p>Borrower: '+esc(r.borrowerName)+'<br>Owner: '+esc(r.ownerName)+(r.pickupCustodianId&&r.pickupCustodianId!==r.gearOwner?'<br>Pickup with: '+esc(r.pickupCustodianName):'')+(r.returnCustodianName&&r.returnCustodianId!==r.gearOwner&&r.returnCustodyState!=='Requested'?'<br>Return to: '+esc(r.returnCustodianName):'')+'</p><p class="mono">'+esc(r.start)+' – '+esc(r.end)+'</p>'+reservationProgress(r)+exception+extension+(notice?'<p class="caption">'+esc(notice)+'</p>':'')+'<div class="row reservation-primary">'+primary+secondary+'</div><p>Purpose: '+esc(r.purpose)+'<br>Preferred centre: '+esc(r.preferredCentre)+'</p>'+nativeLinks(r)+(more?'<details class="reservation-more"><summary>More options</summary><div class="row">'+more+'</div></details>':'')+'<h3 class="section-title">Agreed arrangements</h3>'+['pickup','return'].map(k=>arrangementView(r,k)).join('')+(r.transferFrom?'<p>Direct transfer: '+esc(r.transferLocation)+' · '+esc(r.transferAt)+'<br>Outgoing: '+esc(r.transferOutgoingName)+'<br>'+esc(r.transferReleased?'Handover confirmed':'Handover pending')+' · '+esc(r.transferReceived?'Receipt confirmed':'Receipt pending')+'</p>':'')+(r.actualCheckout?'<p>Checked out: '+esc(formatHandoverDate(r.actualCheckout))+' · '+esc(r.checkoutCondition)+'</p>':'')+(r.actualReturn?'<p>Returned: '+esc(formatHandoverDate(r.actualReturn))+' · '+esc(r.returnCondition)+(r.maintenanceReturned!==''&&r.maintenanceReturned!=null?' · '+Number(r.maintenanceReturned)+' placed in maintenance':'')+'</p>':'')+reservationTimeline(r));
 }
 function localDateTime(v){if(!v)return '';const d=new Date(v),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+'T'+z(d.getHours())+':'+z(d.getMinutes());}
 function arrangementFields(r,k){
@@ -574,7 +596,7 @@ function membersView(){return '<h2 class="page-title">Member management</h2><div
 function nominationForm(){form('Nominate a guest',field('Name','name','','text',true)+field('Email','email','','email',true)+field('Home city or region','city','','text',true)+field('Relationship','relationship','','text',true)+field('Length known','knownFor','','text',true)+area('Outdoor experience together','outdoorsTogether','',true)+area('Previous gear lending experience','lentBefore','',true)+area('Reason for nomination','reason','',true)+area('Additional considerations','notes')+check('I recommend this person','endorse'),p=>perform('nominate',p));}
 function nominationDetail(n){const votes=data.votes.filter(v=>v.nominationId===n.id);openDrawer(n.name,'<p>'+status(n.status)+'</p>'+['email','city','relationship','knownFor','outdoorsTogether','lentBefore','reason','notes'].map(k=>'<p><strong>'+esc(k.replace(/([A-Z])/g,' $1'))+'</strong><br>'+esc(n[k])+'</p>').join('')+'<h3>Core member votes</h3>'+data.members.filter(m=>['Core','Admin'].includes(m.role)&&m.status==='Active').map(m=>'<p>'+esc(m.name)+': '+esc(votes.find(v=>v.voterId===m.id)?.decision||'Pending')+'</p>').join('')+(n.status==='Pending'?'<div class="row">'+btn('Approve','vote',n.id+'|Approve','primary')+btn('Decline','vote',n.id+'|Decline','danger')+'</div>':''));}
 function profileView(){return '<h2 class="page-title">My profile</h2><section class="panel profile">'+(data.schemaVersion>=20?'<div class="row profile-photo-row"><div class="profile-avatar profile-large">'+profileAvatar()+'</div>'+btn('Edit profile photo','editProfilePhoto')+'</div>':'')+'<form id="profileForm" class="fieldgroup"><div class="grid">'+field('Name','name',data.me.name,'text',true)+field('Phone','phone',data.me.phone,'tel',true)+field('Home city or region','city',data.me.city,'text',true)+(isCore()?area('Preferred handover centres (one per line)','centres',data.centres.join('\n'))+area('Handover instructions','notes',data.me.handoverNotes):'')+'</div><button class="btn primary" type="submit">Save profile</button></form><p>'+esc(data.me.email)+'</p>'+ (agreementAccepted()?'<span class="pill ok">Agreement accepted</span> '+btn('View accepted agreement','agreement'):btn('Accept borrowing agreement','agreement'))+'</section>'+(typeof appearancePanel==='function'?appearancePanel():'')+(data.myStrikes.length?'<h3>Your strikes</h3>'+data.myStrikes.map(s=>'<div class="panel">'+esc(s.reason)+' · '+esc(s.timestamp)+'</div>').join(''):'');}
-function settingsView(){const names={maxDays:'Maximum loan days',cooldownDays:'Same-item cooldown days',advanceHours:'Advance notice hours',cancelHours:'Cancellation notice hours',strikeMonths:'Suspension months',banStrikes:'Strikes before ban',returnReminderHours:'Return reminder hours',pickupReminderHours:'Pickup reminder hours',nominationReminderHours:'Nomination reminder hours'};return '<h2 class="page-title">System settings</h2><p class="caption">App v'+APP_VERSION+' · Database schema v1.8</p><section class="panel profile"><form id="settingsForm" class="fieldgroup"><div class="grid">'+Object.entries(names).map(([k,v])=>field(v,k,data.settings[k],'number',true)).join('')+'</div><button class="btn primary" type="submit">Save settings</button></form></section><section class="panel"><h2>Borrowing agreement</h2><p>Current version: '+esc(data.settings.agreementVersion)+'</p>'+btn('Publish revised agreement','publishAgreement')+'</section><section class="panel"><h2>Categories</h2>'+data.categories.map(c=>'<p>'+esc(c.name)+'</p>').join('')+btn('Manage category','category')+'</section><h3 class="section-title">Recent activity</h3>'+data.activity.map(a=>'<p class="caption">'+esc(a.timestamp)+' · '+esc(a.action)+' · '+esc(a.recordId)+'</p>').join('');}
+function settingsView(){const names={maxDays:'Maximum loan days',cooldownDays:'Same-item cooldown days',advanceHours:'Advance notice hours',cancelHours:'Cancellation notice hours',strikeMonths:'Suspension months',banStrikes:'Strikes before ban',returnReminderHours:'Return reminder hours',pickupReminderHours:'Pickup reminder hours',nominationReminderHours:'Nomination reminder hours'};return '<h2 class="page-title">System settings</h2><p class="caption">App v'+APP_VERSION+' · Database schema '+esc(data.schemaVersion||'—')+'</p><section class="panel profile"><form id="settingsForm" class="fieldgroup"><div class="grid">'+Object.entries(names).map(([k,v])=>field(v,k,data.settings[k],'number',true)).join('')+'</div><button class="btn primary" type="submit">Save settings</button></form></section><section class="panel"><h2>Borrowing agreement</h2><p>Current version: '+esc(data.settings.agreementVersion)+'</p>'+btn('Publish revised agreement','publishAgreement')+'</section><section class="panel"><h2>Categories</h2>'+data.categories.map(c=>'<p>'+esc(c.name)+'</p>').join('')+btn('Manage category','category')+'</section><h3 class="section-title">Recent activity</h3>'+data.activity.map(a=>'<p class="caption">'+esc(a.timestamp)+' · '+esc(a.action)+' · '+esc(a.recordId)+'</p>').join('');}
 document.addEventListener('change',e=>{
  const el=e.target,f=el.form;if(!f)return;
  if(f.id==='drawerForm'&&el.name==='category'&&f.querySelector('.gear-category-extra'))syncGearCategoryChoices(f);
@@ -619,6 +641,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  case 'chooseDevice':pickerAttempt++;finishPickerPopup(pickerPopup);$('pickerConsent').textContent='';$('devicePhoto').click();break;
  case 'takePhoto':pickerAttempt++;finishPickerPopup(pickerPopup);$('pickerConsent').textContent='';$('cameraPhoto').click();break;
  case 'coverPhoto':case 'movePhoto':case 'removeDraftPhoto':case 'replacePhoto':if(photoDraft&&!photoDraft.processing){pickerAttempt++;finishPickerPopup(pickerPopup);$('pickerConsent').textContent='';const i=Number(id),p=photoDraft;if(a==='replacePhoto')p.target=i;else{const x=p.entries.splice(i,1)[0];if(a!=='removeDraftPhoto')p.entries.splice(a==='coverPhoto'?0:i-1,0,x);p.target=null;}renderPhotoDraft();}break;
+ case 'cropDraftPhoto':await editDraftPhoto(Number(id));break;
  case 'pickDrive':await beginPickerUI();break;
  case 'blackout':form('Blackout dates',dateField('From','start','',data.today)+dateField('Until','end','',data.today)+numberField('Quantity to block','quantity',itemQty(g),1,itemQty(g))+area('Reason','reason'),p=>perform('blackout',{...p,gearId:id}));break;
  case 'clearBlackout':perform('clearBlackout',{id});break;
@@ -630,7 +653,11 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  case 'authorizeCustody':{const opts=(data.members||[]).filter(m=>['Admin','Core'].includes(m.role)&&m.status==='Active'&&m.id!==r.borrowerId&&m.id!==(r.pickupCustodianId||r.gearOwner)).map(m=>({label:m.name,value:m.id}));if(!opts.length)throw Error('No eligible alternate recipient.');form('Authorize alternate return recipient',select('Receiving core member','memberId',opts,'',true),p=>perform('custody',{...p,id,action:'Authorize'}),'<p class="caption">The selected member must accept before they can receive and inspect the equipment. Ownership does not change.</p>');break;}
  case 'cancelCustody':if(confirm('Cancel alternate return recipient?'))perform('custody',{id,action:'Cancel'});break;
  case 'respondCustody':{const [rid,action]=id.split('|');if(confirm(action+' responsibility for this return?'+(action==='Accept'&&res(rid)?.returnAt?' The existing return appointment remains in effect.':'')))perform('custody',{id:rid,action,confirmAppointment:true});break;}
- case 'resAct':{const [rid,action]=id.split('|');if(['Decline','Cancel','Decline extension','Withdraw extension'].includes(action)&&!confirm(action+' this request?'))break;perform('reservation',{id:rid,action});break;}
+ case 'resAct':{const [rid,action]=id.split('|');if(['Decline','Cancel','Decline extension','Withdraw extension','Approve cancellation','Decline cancellation','Withdraw cancellation'].includes(action)&&!confirm(action==='Approve cancellation'?'Approve cancellation and release the reserved equipment?':action+' this request?'))break;perform('reservation',{id:rid,action});break;}
+ case 'requestCancellation':form('Request cancellation',area('Reason (optional)','note').replace('<textarea','<textarea maxlength="500"'),p=>perform('reservation',{id,action:'Request cancellation',note:p.note},'Cancellation requested'),'<p class="caption">The owner must approve your request. Until then, the reservation remains active.</p>');break;
+ case 'reschedulePickup':{
+  const start=data.today,max=Number(r.policyMax||data.settings.maxDays),end=addDate(start,Math.min(max-1,Math.max(0,dayNumber(r.end)-dayNumber(r.start))));
+  form('Reschedule pickup',dateField('New pickup date','start',start,data.today)+dateField('New return date','end',end,start)+check('The borrower has agreed to these new dates','confirmAgreed'),p=>{if(!p.confirmAgreed||p.start<data.today||p.end<p.start||dayNumber(p.end)-dayNumber(p.start)+1>max){toast('Confirm the agreed dates, within the maximum loan duration.',true);return;}perform('reservation',{...p,id,action:'Reschedule pickup'},'Pickup rescheduled');},'<p class="caption">Current dates: '+esc(r.start)+' – '+esc(r.end)+'. Existing pickup and return arrangements will be cleared. Stock and conflicts are checked before saving.</p>');break;}
  case 'ownerCancel':form('Cancel reservation',area('Reason','reason','',true),p=>perform('reservation',{...p,id,action:'Owner cancel'}));break;
  case 'arrangeBatch':{const [rid,k]=id.split('|'),group=arrangementBatches(data.reservations,k).find(g=>g.some(r=>r.id===rid));if(!group)throw Error('No matching unarranged handovers.');form('Arrange shared '+k,arrangementFields(group[0],k),async p=>{if(busy||savedAt)return;const failed=[];loading(true);try{for(const row of group){try{await rpc('action',session,'reservation',{...p,id:row.id,action:'Arrange',onlyIfBlank:true});}catch(e){failed.push(row.gearName+': '+err(e));}}await refresh();loading(false);closeDrawer();if(failed.length)openDrawer('Shared arrangement results','<p>'+(group.length-failed.length)+' saved.</p><ul>'+failed.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>');else toast('Shared arrangements saved');}catch(e){toast(err(e),true);}finally{loading(false);}},'<p class="caption">Only currently unarranged items are updated. Existing appointments remain unchanged.</p>');break;}
  case 'arrange':arrange(r);break;
@@ -660,13 +687,13 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  case 'category':form('Category',field('Category name','name','','text',true)+select('SRO colour','palette',['Pink','Blue','Green','Amber','Teal','Purple','Spare 1','Spare 2','Spare 3','Spare 4','Spare 5','Spare 6'].map((label,i)=>({label,value:String(i)}))),p=>perform('category',p));break;
  }}catch(e){toast(err(e),true);}});
 $('dClose').onclick=$('scrim').onclick=closeDrawer;
-document.addEventListener('keydown',e=>{const menu=$('mobileMore')?.open?$('mobileMore'):$('homeAccount');if(e.key==='Escape'&&menu?.open){menu.open=false;menu.querySelector('summary').focus();return;}if(document.querySelector?.('dialog.fb-dialog[open],dialog.shed-dialog[open]'))return;if(e.key==='Escape'&&$('drawer').classList.contains('on'))closeDrawer();if(e.key==='Tab'&&$('drawer').classList.contains('on')){const f=[...$('drawer').querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href]')];if(f.length){if(e.shiftKey&&document.activeElement===f[0]){e.preventDefault();f.at(-1).focus();}else if(!e.shiftKey&&document.activeElement===f.at(-1)){e.preventDefault();f[0].focus();}}}});
+document.addEventListener('keydown',e=>{const menu=$('mobileMore')?.open?$('mobileMore'):$('homeAccount');if(e.key==='Escape'&&menu?.open){menu.open=false;menu.querySelector('summary').focus();return;}if(document.querySelector?.('dialog.fb-dialog[open],dialog.shed-dialog[open],dialog.photo-crop-dialog[open]'))return;if(e.key==='Escape'&&$('drawer').classList.contains('on'))closeDrawer();if(e.key==='Tab'&&$('drawer').classList.contains('on')){const f=[...$('drawer').querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href]')];if(f.length){if(e.shiftKey&&document.activeElement===f[0]){e.preventDefault();f.at(-1).focus();}else if(!e.shiftKey&&document.activeElement===f.at(-1)){e.preventDefault();f[0].focus();}}}});
 /* Three staged images, first entry is always the cover. */
-function photoEditor(g){return '<section class="panel photo-editor" id="photoEditor"><h3>Equipment photos</h3><div id="photoPreview"></div><div id="photoControls" class="row">'+btn('Upload from device','chooseDevice')+btn('Google Drive','pickDrive')+btn('Take photo','takePhoto')+'</div><input hidden type="file" id="devicePhoto" accept="image/*,.heic,.heif"><input hidden type="file" id="cameraPhoto" accept="image/*,.heic,.heif" capture="environment"><p class="caption" id="photoStatus"></p><div id="pickerConsent" aria-live="polite"></div></section>';}
-function initPhotoEditor(g){const gen=photoGeneration;photoDraft={id:g.id||'',entries:slots(g).map(slot=>({slot})),target:null,processing:false,revision:0};for(const id of ['devicePhoto','cameraPhoto'])$(id).onchange=async e=>{const file=e.target.files[0];e.target.value='';if(file)await stageImage(file,gen);};renderPhotoDraft();}
-function renderPhotoDraft(){if(!photoDraft||!$('photoPreview'))return;const p=photoDraft,g=eq(p.id);if(p.profile){$('photoPreview').innerHTML=p.entries[0]?.data?'<img class="profile-preview" alt="Square crop preview" src="'+esc(p.entries[0].data)+'"><p class="caption">Centre crop preview. Save to use this photo.</p>':'';$('photoStatus').textContent=p.processing?'Preparing photo…':'Choose a photo from your device or Google Drive.';$('photoControls').hidden=false;$('photoEditor').querySelectorAll('button').forEach(b=>b.disabled=p.processing);return;}$('photoPreview').innerHTML=p.entries.map((x,i)=>'<div class="photo-entry">'+(x.data?'<img class="gear-photo" alt="Photo preview" src="'+esc(x.data)+'">':photo(g,x.slot))+'<strong>'+(i===0?'Cover photo':'Photo '+(i+1))+'</strong><div class="row">'+(i?btn('Set as cover','coverPhoto',i):'')+(i>0?btn('Move earlier','movePhoto',i):'')+btn('Replace','replacePhoto',i)+btn('Remove','removeDraftPhoto',i,'danger')+'</div></div>').join('')||'<p class="muted">No photos yet.</p>';
+function photoEditor(g){return '<section class="panel photo-editor" id="photoEditor"><h3>Equipment photos</h3><div id="photoPreview"></div><div id="photoControls" class="row">'+btn('Upload from device','chooseDevice')+btn('Google Drive','pickDrive')+btn('Take photo','takePhoto')+'</div><input hidden type="file" id="devicePhoto" multiple accept="image/*,.heic,.heif"><input hidden type="file" id="cameraPhoto" accept="image/*,.heic,.heif" capture="environment"><div id="photoPasteHint" class="caption">You can also paste a copied image here.</div><p class="caption" id="photoStatus"></p><div id="pickerConsent" aria-live="polite"></div></section>';}
+function initPhotoEditor(g){const gen=photoGeneration;photoDraft={id:g.id||'',entries:slots(g).map(slot=>({slot})),target:null,processing:false,revision:0};for(const id of ['devicePhoto','cameraPhoto'])$(id).onchange=async e=>{const files=Array.from(e.target.files||[]);e.target.value='';await stageImages(files,gen);};renderPhotoDraft();}
+function renderPhotoDraft(){if(!photoDraft||!$('photoPreview'))return;const p=photoDraft,g=eq(p.id);if(p.profile){$('devicePhoto').multiple=false;if($('photoPasteHint'))$('photoPasteHint').hidden=true;$('photoPreview').innerHTML=p.entries[0]?.data?'<img class="profile-preview" alt="Square crop preview" src="'+esc(p.entries[0].data)+'"><p class="caption">Centre crop preview. Save to use this photo.</p>':'';$('photoStatus').textContent=p.processing?'Preparing photo…':'Choose a photo from your device or Google Drive.';$('photoControls').hidden=false;$('photoEditor').querySelectorAll('button').forEach(b=>b.disabled=p.processing);return;}$('photoPreview').innerHTML=p.entries.map((x,i)=>'<div class="photo-entry">'+(x.data?'<img class="gear-photo" alt="Photo preview" src="'+esc(x.data)+'">':photo(g,x.slot))+'<strong>'+(i===0?'Cover photo':'Photo '+(i+1))+'</strong><div class="row">'+(i?btn('Set as cover','coverPhoto',i):'')+(i>0?btn('Move earlier','movePhoto',i):'')+btn('Crop / rotate','cropDraftPhoto',i)+btn('Replace','replacePhoto',i)+btn('Remove','removeDraftPhoto',i,'danger')+'</div></div>').join('')||'<p class="muted">No photos yet.</p>';
  $('photoStatus').textContent=p.processing?'Preparing photo…':p.target!==null?'Choose a source to replace photo '+(p.target+1)+'.':p.entries.length+' of 3 photos. Save the equipment to keep changes.';
- $('photoControls').hidden=p.entries.length>=3&&p.target===null;
+ $('photoControls').hidden=p.entries.length>=3&&p.target===null;if($('photoPasteHint'))$('photoPasteHint').hidden=$('photoControls').hidden;
  $('photoEditor').querySelectorAll('button').forEach(b=>b.disabled=p.processing);loadPhotos();}
 // HEIC/HEIF support. Prefer native browser decoding; load the integrity-pinned
 // open-source decoder only if a HEIF file cannot be decoded locally.
@@ -716,6 +743,65 @@ async function decodePhoto(file){
     return {image:bitmap,width:bitmap.width,height:bitmap.height,release:()=>bitmap.close()};
   }finally{URL.revokeObjectURL(url);}
 }
+// All cropping happens locally, after native or HEIC decoding and before upload.
+const CROP_RATIOS={free:null,square:1,'4:3':4/3,'16:9':16/9};
+function cropFit(w,h,ratio){
+ const cw=ratio?Math.min(w,h*ratio):w,ch=ratio?cw/ratio:h;
+ return {x:(w-cw)/2,y:(h-ch)/2,w:cw,h:ch};
+}
+function cropMove(r,dx,dy,w,h){return {...r,x:Math.max(0,Math.min(w-r.w,r.x+dx)),y:Math.max(0,Math.min(h-r.h,r.y+dy))};}
+function cropResize(r,dx,dy,mode,w,h,ratio){
+ const left=mode.includes('w'),top=mode.includes('n'),ax=left?r.x+r.w:r.x,ay=top?r.y+r.h:r.y;
+ const maxW=left?ax:w-ax,maxH=top?ay:h-ay,min=Math.min(24,w,h);
+ let cw=Math.min(maxW,Math.max(min,r.w+(left?-dx:dx))),ch=Math.min(maxH,Math.max(min,r.h+(top?-dy:dy)));
+ if(ratio){if(cw/ch>ratio)cw=ch*ratio;else ch=cw/ratio;}
+ return {x:left?ax-cw:ax,y:top?ay-ch:ay,w:cw,h:ch};
+}
+function encodeGearCrop(source,r){
+ const c=document.createElement('canvas'),scale=Math.min(1,1400/Math.max(r.w,r.h));
+ c.width=Math.max(1,Math.round(r.w*scale));c.height=Math.max(1,Math.round(r.h*scale));
+ try{const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.imageSmoothingQuality='high';ctx.drawImage(source,r.x,r.y,r.w,r.h,0,0,c.width,c.height);
+ let result=c.toDataURL('image/jpeg',.83);for(let q=.72;q>=.24&&result.length>1300000;q-=.12)result=c.toDataURL('image/jpeg',q);
+ if(!result.startsWith('data:image/jpeg;base64,')||result.length>1300000)throw Error('Photo is too large after compression.');return result;
+ }finally{c.width=c.height=1;}
+}
+function cropGearPhoto(decoded){
+ return new Promise((resolve,reject)=>{
+  let source=document.createElement('canvas');
+  const scale=Math.min(1,2400/Math.max(decoded.width,decoded.height));
+  source.width=Math.max(1,Math.round(decoded.width*scale));source.height=Math.max(1,Math.round(decoded.height*scale));source.getContext('2d').drawImage(decoded.image,0,0,source.width,source.height);
+  let shape='4:3',rect=cropFit(source.width,source.height,CROP_RATIOS[shape]),drag=null;
+  const dlg=document.createElement('dialog');dlg.className='photo-crop-dialog';dlg.setAttribute('aria-label','Crop the photo');
+  dlg.innerHTML='<div class="crop-head"><h2>Crop the photo</h2><button type="button" class="btn ghost" data-crop="cancel" aria-label="Cancel photo">×</button></div><div class="crop-stage"><div class="crop-image-wrap"><canvas tabindex="0" aria-label="Crop area. Arrow keys move the crop. Plus and minus resize it."></canvas><div class="crop-frame" aria-hidden="true"><span class="crop-grid"></span><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i></div></div></div><p class="caption crop-hint">Drag the frame or corners. Use arrow keys to move and + / − to resize.</p><div class="crop-tools"><label class="f"><span>Shape</span><select aria-label="Crop shape"><option value="free">Free</option><option value="square">Square</option><option selected value="4:3">4:3</option><option value="16:9">16:9</option></select></label><button type="button" class="btn" data-crop="rotate">Rotate 90°</button></div><div class="crop-foot"><button type="button" class="btn ghost" data-crop="cancel">Cancel</button><button type="button" class="btn" data-crop="whole">Keep whole photo</button><button type="button" class="btn primary" data-crop="use">Use photo</button></div>';
+  document.body.appendChild(dlg);
+  const canvas=dlg.querySelector('canvas'),frame=dlg.querySelector('.crop-frame'),wrap=dlg.querySelector('.crop-image-wrap');
+  function paint(){
+   canvas.width=source.width;canvas.height=source.height;canvas.getContext('2d').drawImage(source,0,0);
+   // Constrain the preview to both viewport axes without changing source coordinates.
+   const s=Math.min(1,(Math.min(640,window.innerWidth-56))/source.width,Math.max(120,window.innerHeight*.42)/source.height);
+   wrap.style.width=Math.max(1,Math.round(source.width*s))+'px';
+   position();
+  }
+  function position(){Object.assign(frame.style,{left:100*rect.x/source.width+'%',top:100*rect.y/source.height+'%',width:100*rect.w/source.width+'%',height:100*rect.h/source.height+'%'});}
+  let done=false;
+  function finish(mode){if(done)return;done=true;try{const result=mode==='cancel'?null:encodeGearCrop(source,mode==='whole'?cropFit(source.width,source.height,null):rect);resolve(result);}catch(e){reject(e);}finally{window.removeEventListener('resize',paint);dlg.close();dlg.remove();source.width=source.height=1;}}
+  dlg.querySelector('select').onchange=e=>{shape=e.target.value;rect=cropFit(source.width,source.height,CROP_RATIOS[shape]);position();};
+  dlg.addEventListener('click',e=>{const act=e.target.closest('[data-crop]')?.dataset.crop;if(!act)return;if(act==='rotate'){const next=document.createElement('canvas');next.width=source.height;next.height=source.width;const ctx=next.getContext('2d');ctx.translate(next.width,0);ctx.rotate(Math.PI/2);ctx.drawImage(source,0,0);source.width=source.height=1;source=next;rect=cropFit(source.width,source.height,CROP_RATIOS[shape]);paint();}else finish(act);});
+  frame.addEventListener('pointerdown',e=>{e.preventDefault();frame.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,r:{...rect},mode:e.target.dataset.corner||'move'};});
+  frame.addEventListener('pointermove',e=>{if(!drag)return;const box=canvas.getBoundingClientRect(),dx=(e.clientX-drag.x)*source.width/box.width,dy=(e.clientY-drag.y)*source.height/box.height;rect=drag.mode==='move'?cropMove(drag.r,dx,dy,source.width,source.height):cropResize(drag.r,dx,dy,drag.mode,source.width,source.height,CROP_RATIOS[shape]);position();});
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])frame.addEventListener(event,()=>drag=null);
+  canvas.addEventListener('keydown',e=>{const step=(e.shiftKey?20:4)*source.width/Math.max(1,canvas.clientWidth);if(e.key.startsWith('Arrow')){e.preventDefault();rect=cropMove(rect,e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0,e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0,source.width,source.height);position();}else if(['+','=','-','_'].includes(e.key)){e.preventDefault();const d=['+','='].includes(e.key)?step:-step;rect=cropResize(rect,d,d,'se',source.width,source.height,CROP_RATIOS[shape]);position();}});
+  dlg.addEventListener('cancel',e=>{e.preventDefault();finish('cancel');});
+  window.addEventListener('resize',paint);dlg.showModal();paint();canvas.focus();
+ });
+}
+
+async function stageImages(files,gen){
+ const d=photoDraft;if(!d||gen!==photoGeneration||d.processing)return;
+ const room=d.profile||d.target!==null?1:Math.max(0,3-d.entries.length);
+ if(files.length>room)toast('Only '+room+' more photo'+(room===1?'':'s')+' can be added.',true);
+ for(const f of files.slice(0,room)){if(photoDraft!==d||gen!==photoGeneration)break;await stageImage(f,gen);}
+}
 async function stageImage(file,gen){
   if(!photoDraft||gen!==photoGeneration)return;
   if(!photoDraft.profile&&photoDraft.target===null&&photoDraft.entries.length>=3){toast('Maximum three photos.',true);return;}
@@ -728,6 +814,11 @@ async function stageImage(file,gen){
     if(!file.size)throw Error('This photo is empty.');
     decoded=await decodePhoto(file);
     if(!current())return;
+    if(!draft.profile){
+      const result=await cropGearPhoto(decoded);
+      if(current()&&result){if(draft.target===null)draft.entries.push({data:result});else draft.entries[draft.target]={data:result};draft.target=null;}
+      return;
+    }
     const scale=Math.min(1,1400/Math.max(decoded.width,decoded.height));
     c=document.createElement('canvas');
     c.width=Math.max(1,Math.round(decoded.width*scale));c.height=Math.max(1,Math.round(decoded.height*scale));
@@ -742,6 +833,19 @@ async function stageImage(file,gen){
     if(c){c.width=1;c.height=1;}
     if(current()){draft.processing=false;renderPhotoDraft();}
   }
+}
+document.addEventListener('paste',e=>{
+ const d=photoDraft;if(!d||d.profile||d.processing||!$('photoEditor')||document.querySelector('dialog[open]'))return;
+ const files=Array.from(e.clipboardData?.items||[]).filter(x=>x.kind==='file'&&x.type.startsWith('image/')).map(x=>x.getAsFile()).filter(Boolean);
+ if(files.length){e.preventDefault();pickerAttempt++;finishPickerPopup(pickerPopup);$('pickerConsent').textContent='';stageImages(files,photoGeneration);}
+});
+async function editDraftPhoto(i){
+ const d=photoDraft,gen=photoGeneration,entry=d?.entries[i];if(!entry||d.processing||d.profile)return;
+ d.processing=true;renderPhotoDraft();let decoded;
+ try{const src=entry.data||await gearPhoto(d.id,entry.slot);if(!src)throw Error('Photo unavailable');const im=new Image();im.src=src;await photoTimeout(im.decode(),20000,'Photo decoding timed out.');
+ decoded={image:im,width:im.naturalWidth,height:im.naturalHeight};if(photoDraft!==d||gen!==photoGeneration)return;
+ const result=await cropGearPhoto(decoded);if(result&&photoDraft===d&&gen===photoGeneration)d.entries[i]={data:result};
+ }catch(e){if(photoDraft===d)toast(err(e),true);}finally{if(photoDraft===d){d.processing=false;renderPhotoDraft();}}
 }
 function saveGearWithPhoto(g,p){if(photoDraft?.processing){toast('Wait for the photo to finish preparing.',true);return;}const payload={...p,id:g.id};if(photoDraft)payload.photos=photoDraft.entries;if(g.id)for(const k of pics.keys())if(k.startsWith(g.id+'|'))pics.delete(k);perform('saveGear',payload);}
 let pickerLoad,pickerAttempt=0,pickerPopup=null;
@@ -851,15 +955,17 @@ function openPicker(config,gen,attempt){
     const view=new google.picker.DocsView(google.picker.ViewId.DOCS_IMAGES)
       .setIncludeFolders(true).setSelectFolderEnabled(false).setMimeTypes(PHOTO_MIME_TYPES)
       .setMode(google.picker.DocsViewMode.GRID);
-    const picker=new google.picker.PickerBuilder().setAppId(config.projectNumber).setDeveloperKey(config.apiKey).setOAuthToken(config.token)
-      .setOrigin(location.origin).setSelectableMimeTypes(PHOTO_MIME_TYPES).setMaxItems(1).addView(view)
-      .setCallback(async result=>{
+    const limit=photoDraft.profile||photoDraft.target!==null?1:Math.max(1,3-photoDraft.entries.length);
+    const builder=new google.picker.PickerBuilder().setAppId(config.projectNumber).setDeveloperKey(config.apiKey).setOAuthToken(config.token)
+      .setOrigin(location.origin).setSelectableMimeTypes(PHOTO_MIME_TYPES).setMaxItems(limit).addView(view);
+    if(limit>1)builder.enableFeature(google.picker.Feature.MULTISELECT_ENABLED);
+    const picker=builder.setCallback(async result=>{
         if(!pickerCurrent(gen,attempt)||result.action!==google.picker.Action.PICKED)return;
-        const draft=photoDraft,revision=++draft.revision;
-        const valid=()=>pickerCurrent(gen,attempt)&&photoDraft===draft&&draft.revision===revision;
+        const draft=photoDraft;
+        const valid=()=>pickerCurrent(gen,attempt)&&photoDraft===draft;
         draft.processing=true;renderPhotoDraft();
         try{
-          const doc=result.docs[0],headers={Authorization:'Bearer '+config.token};
+          const files=[];for(const doc of result.docs.slice(0,limit)){const headers={Authorization:'Bearer '+config.token};
           if(doc.resourceKey)headers['X-Goog-Drive-Resource-Keys']=doc.id+'/'+doc.resourceKey;
           const response=await fetch('https:\/\/www.googleapis.com/drive/v3/files/'+encodeURIComponent(doc.id)+'?alt=media&supportsAllDrives=true',{headers});
           if(response.status===401){
@@ -869,7 +975,9 @@ function openPicker(config,gen,attempt){
           if(!response.ok)throw Error('Could not retrieve the selected Drive image.');
           const blob=await response.blob();
           if(!valid())return;
-          await stageImage(new File([blob],doc.name||'photo',{type:doc.mimeType||blob.type}),gen);
+          files.push(new File([blob],doc.name||'photo',{type:doc.mimeType||blob.type}));}
+          draft.processing=false;
+          await stageImages(files,gen);
           if(pickerCurrent(gen,attempt))$('pickerConsent').textContent='';
         }catch(e){if(valid())toast(err(e),true);}
         finally{if(valid()){draft.processing=false;renderPhotoDraft();}}
