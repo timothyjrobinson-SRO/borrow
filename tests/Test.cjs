@@ -51,7 +51,7 @@ assert.equal(ui("requestRangeValid(g,'2027-07-09','2027-07-13')"),false);
 assert.equal(ui("requestRangeValid(g,'2027-07-03','2027-07-04')"),true);
 assert.equal(ui("requestRangeValid(g,'2027-07-03','2027-07-17')"),false);
 ui("filter.start='2027-07-10';filter.end='2027-07-12'");assert.equal(ui("filtered().length"),0);
-ui("switchView('Kanban');g.status='Maintenance'");assert.equal(ui("filtered().length"),1);
+ui("switchView('Lending board');g.status='Maintenance'");assert.equal(ui("filtered().length"),1);
 ui("switchView('My equipment');g.ownerId='A'");assert.equal(ui("filtered().length"),1);
 ui("switchView('Catalogue')");assert.equal(ui("filter.start"),'2027-07-10');
 assert(!ui("calendar(g)").includes('>Free<'));
