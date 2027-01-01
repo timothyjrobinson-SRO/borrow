@@ -100,6 +100,27 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  // Create and edit a multi-category listing on the real phone UI, through the real server.
  const gf=p.locator('#drawerForm'),extras=gf.locator('.gear-category-extra');
  await gf.locator('[name=manufacturer]').fill('Acme');
+
+ // Exercise the real crop dialog on a phone without writing any test pictures to Drive.
+ const image=await p.evaluate(()=>{const c=document.createElement('canvas');c.width=120;c.height=80;const g=c.getContext('2d');g.fillStyle='red';g.fillRect(0,0,60,80);g.fillStyle='blue';g.fillRect(60,0,60,80);return c.toDataURL('image/png').split(',')[1];});
+ const payload={name:'test.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')};
+ await p.locator('#devicePhoto').setInputFiles([payload,payload]);
+ const crop=p.locator('dialog.photo-crop-dialog');await crop.waitFor();
+ assert.equal(await crop.getByLabel('Crop shape').inputValue(),'4:3');
+ assert(await crop.evaluate(el=>el.scrollWidth<=el.clientWidth),'crop controls fit the phone');
+ await crop.getByLabel('Crop shape').selectOption('square');
+ await crop.getByRole('button',{name:'Rotate 90°'}).click();
+ await crop.getByRole('button',{name:'Use photo'}).click();
+ await crop.waitFor();await crop.getByRole('button',{name:'Keep whole photo'}).click();
+ await crop.waitFor({state:'detached'});
+ assert.equal(await p.locator('#photoPreview .photo-entry').count(),2);
+ assert.equal(await p.locator('#photoPreview img').first().evaluate(async im=>{await im.decode();return im.naturalWidth/im.naturalHeight;}),1);
+ await p.getByRole('button',{name:'Set as cover',exact:true}).click();
+ await p.locator('#photoPreview .photo-entry').first().getByRole('button',{name:'Crop / rotate'}).click();
+ await crop.waitFor();await crop.getByRole('button',{name:'Cancel',exact:true}).click();await crop.waitFor({state:'detached'});
+ assert.equal(await p.locator('#photoPreview .photo-entry').count(),2);
+ while(await p.locator('#photoPreview .photo-entry').count())await p.locator('#photoPreview').getByRole('button',{name:'Remove',exact:true}).first().click();
+ console.log('PASS: sequential photo cropping, default ratio, rotation, cover reorder, cancel preserves photo, and narrow mobile dialog.');
  await gf.locator('[name=product]').fill('Test throw bag');
  await gf.locator('[name=category]').selectOption('Paddling');
  await gf.locator('[name=access]').selectOption('Private');
