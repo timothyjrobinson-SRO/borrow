@@ -513,3 +513,5 @@ body:has(#app:not([hidden]) #homeImpact) .profile-avatar,body:has(#app:not([hidd
  .mobile-more[open] summary{color:var(--pink-dark);background:var(--pink-soft)}
  :root[data-mode="dark"] .mobile-nav .mobile-tab.active{color:var(--pink-dark)}
 }
+.lending-view-selector{max-width:340px;margin:12px 0}
+@media(max-width:760px){.lending-view-selector{max-width:none}}
