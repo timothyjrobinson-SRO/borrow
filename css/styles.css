@@ -192,7 +192,13 @@ html,body{max-width:100%;overflow-x:hidden}main{min-width:0}.top{flex-wrap:wrap}
 .handover-editor,.handover-summary{min-width:0;border:1px solid var(--line);border-radius:var(--r);padding:12px;overflow-wrap:anywhere}
 .handover-editor h3,.handover-summary h3{font-size:15px;margin:0 0 8px}
 .handover-summary{margin-bottom:8px}
-.handover-summary .btn{text-decoration:none}
+.handover-summary .btn{text-decoration:none;white-space:normal}
+.handover-summary .handover-time{margin:8px 0}
+.handover-summary .handover-name,.handover-summary .caption{margin:4px 0}
+.handover-summary .handover-notes{margin:12px 0}
+.map-details{margin:8px 0;min-width:0}
+.map-result{display:grid;gap:4px;border:1px solid var(--line);border-radius:var(--r-sm);padding:12px;overflow-wrap:anywhere}
+.map-attribution{font:400 12px/1.5 var(--body);color:var(--ink)}
 .handover-editor .grid{margin-bottom:0}
 .handover-editor .caption{margin:4px 0 0}
 .handover-editor .fixed-date{display:grid;align-content:center;gap:4px;padding:8px;border-radius:var(--r-sm);background:var(--panel)}
