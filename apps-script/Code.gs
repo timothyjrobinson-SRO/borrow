@@ -87,7 +87,7 @@ function schemaVersion_(){return Number(all_('Settings').find(r=>r.key==='schema
 // v1.11: a schema-18 Sheet gets its new column by itself on the first request (migrateToV19Steps_ only adds an empty column, and is safe to repeat).
 function assertSchema_(){if(schemaVersion_()===18&&SCHEMA_VERSION===19)migrateToV19Steps_();assert_(schemaVersion_()===SCHEMA_VERSION,'Gear Lending Library database needs a migration (now schema '+SCHEMA_VERSION+'). Contact the administrator.');}
 function migrateToV18_(){return lock_(()=>{
- const ss=db_(),version=schemaVersion_(),SCHEMA=schemaWithout_(mergeColumnSets_(mergeColumnSets_(V19_COLUMNS,V20_COLUMNS),V21_COLUMNS));
+ const ss=db_(),version=schemaVersion_(),SCHEMA=schemaWithout_(mergeColumnSets_(mergeColumnSets_(mergeColumnSets_(V19_COLUMNS,V20_COLUMNS),V21_COLUMNS),V22_COLUMNS));
  assert_([17,18].includes(version),'Expected schema 17 or 18. Stop and check your backup.');
  for(const [name,h] of Object.entries(SCHEMA)){
   const sh=ss.getSheetByName(name);assert_(sh,'Missing sheet: '+name);
@@ -117,7 +117,7 @@ function migrateToV19Steps_(){
  const ss=db_(),version=schemaVersion_();
  assert_([18,19].includes(version),'Expected schema 18 or 19. Stop and check your backup.');
  const sh=ss.getSheetByName('Inventory');assert_(sh,'Missing sheet: Inventory');
- const h=schemaWithout_(mergeColumnSets_(V20_COLUMNS,V21_COLUMNS)).Inventory,original=h.length-V19_COLUMNS.Inventory.length,count=Math.min(h.length,sh.getMaxColumns()-1);
+ const h=schemaWithout_(mergeColumnSets_(mergeColumnSets_(V20_COLUMNS,V21_COLUMNS),V22_COLUMNS)).Inventory,original=h.length-V19_COLUMNS.Inventory.length,count=Math.min(h.length,sh.getMaxColumns()-1);
  assert_(count>=original,'Missing original columns: Inventory');
  const headers=sh.getRange(5,2,1,count).getValues()[0];
  assert_(h.slice(0,original).every((v,i)=>v===headers[i]),'Original header mismatch: Inventory');
@@ -137,7 +137,7 @@ function mergeColumnSets_(a,b){const out={};for(const key of new Set([...Object.
 /** Run from editor after a backup, before deploying v20. Validates every header and target before writing anything. */
 function runMigrationV20(){return lock_(()=>{
  const version=schemaVersion_();assert_([19,20].includes(version),'Expected schema 19 or 20. Stop and check your backup.');
- const ss=db_(),SCHEMA=schemaWithout_(V21_COLUMNS);
+ const ss=db_(),SCHEMA=schemaWithout_(mergeColumnSets_(V21_COLUMNS,V22_COLUMNS));
  for(const [name,h] of Object.entries(SCHEMA)){
   const sh=ss.getSheetByName(name),old=h.length-(V20_COLUMNS[name]?.length||0);assert_(sh,'Missing sheet: '+name);
   const count=Math.min(h.length,sh.getMaxColumns()-1);assert_(count>=old,'Missing original columns: '+name);
@@ -158,7 +158,7 @@ function runMigrationV20(){return lock_(()=>{
 /** Append a single library-only category column. Run after backing up the Sheet, before deploying. */
 function runMigrationV21(){return lock_(()=>{
  const version=schemaVersion_();assert_([20,21].includes(version),'Expected schema 20 or 21. Stop and check your backup.');
- const ss=db_();
+ const ss=db_(),SCHEMA=schemaWithout_(V22_COLUMNS);
  for(const [name,h] of Object.entries(SCHEMA)){
   const sh=ss.getSheetByName(name),old=h.length-(V21_COLUMNS[name]?.length||0);assert_(sh,'Missing sheet: '+name);
   const count=Math.min(h.length,sh.getMaxColumns()-1);assert_(count>=old,'Missing original columns: '+name);
@@ -175,4 +175,26 @@ function runMigrationV21(){return lock_(()=>{
  sh.getRange(5,h.length+1).setValue('additionalCategories');
  SpreadsheetApp.flush();write_('Settings',{key:'schemaVersion',value:21,description:'Gear Lending Library database schema'});SpreadsheetApp.flush();
  console.log('SUCCESS: schema 21; existing categories and planner links preserved.');return 'SUCCESS: schema version 21';
+});}
+
+/** Append reservation cancellation tracking columns. Run after backing up the Sheet, before deploying. */
+function runMigrationV22(){return lock_(()=>{
+ const version=schemaVersion_();assert_([21,22].includes(version),'Expected schema 21 or 22. Stop and check your backup.');
+ const ss=db_();
+ for(const [name,h] of Object.entries(SCHEMA)){
+  const sh=ss.getSheetByName(name),old=h.length-(V22_COLUMNS[name]?.length||0);assert_(sh,'Missing sheet: '+name);
+  const count=Math.min(h.length,sh.getMaxColumns()-1);assert_(count>=old,'Missing original columns: '+name);
+  const headers=sh.getRange(5,2,1,count).getValues()[0];assert_(h.slice(0,old).every((v,i)=>v===headers[i]),'Original header mismatch: '+name);
+  const n=Math.max(0,sh.getLastRow()-5);
+  for(let i=old;i<h.length;i++){
+   assert_((version===22?headers[i]===h[i]:!headers[i]||headers[i]===h[i]),'Unexpected new header: '+h[i]);
+   if(!headers[i]&&i<count){assert_(!sh.getRange(5,i+2).getFormulas()[0][0],'New column would overwrite header formula: '+h[i]);if(n){const r=sh.getRange(6,i+2,n,1);assert_(r.getValues().every(x=>x[0]==='')&&r.getFormulas().every(x=>!x[0]),'New column would overwrite data: '+h[i]);}}
+  }
+ }
+ if(version===22)return 'SUCCESS: schema version 22';
+ const sh=ss.getSheetByName('Reservations'),h=SCHEMA.Reservations,need=h.length+1-sh.getMaxColumns();
+ if(need>0)sh.insertColumnsAfter(sh.getMaxColumns(),need);
+ for(let i=h.length-V22_COLUMNS.Reservations.length;i<h.length;i++)sh.getRange(5,i+2).setValue(h[i]);
+ SpreadsheetApp.flush();write_('Settings',{key:'schemaVersion',value:22,description:'Gear Lending Library database schema'});SpreadsheetApp.flush();
+ console.log('SUCCESS: schema 22; existing reservations preserved.');return 'SUCCESS: schema version 22';
 });}

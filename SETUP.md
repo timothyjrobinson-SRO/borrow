@@ -107,3 +107,26 @@ empty, and planner/older app saves without the additional categories field prese
 The existing category remains the primary category for the Planner and category analytics
 so inventory and loans are not counted twice. Extra categories will be used for library
 catalogue browsing and filtering. No changes to the Trip Planner project are required.
+
+### Schema 22 — missed pickup and cancellation requests (stage 1)
+
+1. Copy the live Sheet as a backup.
+2. Merge the backend PR. Replace and save the complete `Schema.gs`, `Code.gs`,
+   `Reservations.gs`, and `Api.gs` from main in the existing live Apps Script project.
+3. Run `runMigrationV22` in the editor. It only appends four cancellation-tracking
+   columns to Reservations; existing rows remain unchanged. Proceed only on
+   SUCCESS: schema 22. Stop if a header or occupied target is reported.
+4. As the library owner, immediately deploy a new version of the existing deployment
+   (Manage deployments > pencil > New version > Deploy). Keep permissions and URL
+   unchanged. Requests may briefly fail between migration and deployment.
+5. Verify sign-in, existing reservations, listings and Gear Shed integration with the
+   current website before merging stage 2. The new controls are not visible yet.
+   Missed pickup notifications may begin once the reminder trigger runs.
+6. Do not restore the old schema-21 script after migrating without a coordinated data
+   rollback. The frontend can be reverted independently.
+
+Late cancellation requests reserve the original stock until the owner approves them.
+A missed pickup does not automatically cancel the reservation or create a strike.
+The owner may reschedule ordinary uncollected pickups after agreeing dates with the
+borrower; validated dates replace the old ones and arrangements must be made again.
+Direct-transfer bookings require cancellation and a fresh reservation instead.
