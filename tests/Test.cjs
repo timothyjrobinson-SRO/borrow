@@ -171,7 +171,12 @@ console.log('PASS: borrower request, duplicate prevention, owner-only decision, 
 run("memory.Reservations=[{id:'MR',gearId:'E',borrowerId:'B',status:'Approved',start:'2027-07-10',end:'2027-07-12'}];member_=session=>session==='owner'?o:b;assertSchema_=()=>{};prop_=key=>key==='MAPS_BROWSER_KEY'?'test-browser-key':key==='WEB_APP_URL'?'https://example.invalid/exec':''");
 assert.throws(()=>run("getMapsPickerConfig('borrower','MR')"),/Only authorized handover members|Only the equipment owner/);
 assert.equal(run("getMapsPickerConfig('owner','MR').key"),'test-browser-key');
-run("memory.Reservations[0].status='Returned'");assert.throws(()=>run("getMapsPickerConfig('owner','MR')"),/active reservations/);
+assert.throws(()=>run("getMapsDisplayConfig('borrower','MR')"),/No saved map location/);
+run("memory.Reservations[0].pickupAt='2027-07-10T12:00:00Z';memory.Reservations[0].pickupPlaceId='fake-place';member_=session=>session==='owner'?o:session==='borrower'?b:{id:'unrelated',role:'Core',status:'Active'}");
+assert.equal(run("getMapsDisplayConfig('borrower','MR').key"),'test-browser-key');
+assert.equal(run("getMapsDisplayConfig('owner','MR').key"),'test-browser-key');
+assert.throws(()=>run("getMapsDisplayConfig('other','MR')"),/participants/);
+run("memory.Reservations[0].status='Returned'");assert.throws(()=>run("getMapsDisplayConfig('borrower','MR')"),/active reservations/);assert.throws(()=>run("getMapsPickerConfig('owner','MR')"),/active reservations/);
 const history=JSON.parse(run("JSON.stringify(reservationTimeline_({id:'MR',createdAt:'2027-07-02'},[{recordId:'MR',action:'Arrange',actorId:'O',timestamp:'2027-07-03',detail:'private information'},{recordId:'unrelated',action:'Approve',timestamp:'2027-07-03'}],memory.Members))"));
 assert.equal(history.length,2);assert(!JSON.stringify(history).includes('private information'));assert(!JSON.stringify(history).includes('unrelated'));
 console.log('PASS: map config owner authorization and reservation-scoped timeline.');
