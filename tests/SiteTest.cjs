@@ -25,7 +25,7 @@ securePhoto_=(m,id,slot)=>'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAA
 const post=(call,...args)=>JSON.parse(ctx.doPost({postData:{contents:JSON.stringify({call,args})}}).t);
 const get=p=>ctx.doGet({parameter:p}).t;
 // ---- server rules
-for(const c of ['snapshot','action','photo','analytics','loginState','getMapsPickerConfig','beginDrivePicker'])assert(!post(c,'x'.repeat(64)).ok,c+' needs a session');
+for(const c of ['snapshot','action','photo','analytics','loginState','getMapsPickerConfig','getMapsDisplayConfig','beginDrivePicker'])assert(!post(c,'x'.repeat(64)).ok,c+' needs a session');
 for(const c of ['setupLibrary_','prop_','constructor','toString','__proto__','doGet','loginPopupStatus','member_'])assert.equal(post(c).error,'Unknown request.',c);
 {const a=post('beginSiteLogin','').result,state=new URL(a.url).searchParams.get('state'),b=post('beginSiteLogin','').result;
  const page=get({code:'x',state}),code=/#login=([a-f0-9]{64})/.exec(page)[1];

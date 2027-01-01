@@ -49,7 +49,11 @@ function reschedulePickup_(m,r,g,b,p,policy){
  assert_(core_(m)&&m.id===g.ownerId&&uncollected_(r)&&missedPickup_(r),'Only the owner may reschedule an uncollected missed pickup.');
  assert_(r.cancellationStatus!=='Pending','Resolve the cancellation request before rescheduling.');
  assert_(!r.transferFrom,'Cancel the uncollected direct-transfer booking and make a new reservation instead.');
+ assert_(r.rescheduleStatus!=='Pending','Resolve the reschedule request first.');
  assert_(p.confirmAgreed===true,'Confirm the new dates were agreed with the borrower.');
+ validatePickupDates_(r,g,b,p,policy);return applyPickupDates_(m,r,g,b,p,'Reschedule pickup');
+}
+function validatePickupDates_(r,g,b,p,policy){
  assert_(eligible_(b)&&visible_(b,g),'Borrower is not eligible for this equipment.');
  assert_(typeof p.start==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(p.start)&&typeof p.end==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(p.end),'Enter valid pickup and return dates.');
  assert_(day_(p.start)>=day_(today_()),'Choose a pickup date of today or later.');
@@ -57,10 +61,14 @@ function reschedulePickup_(m,r,g,b,p,policy){
  const holder=pickupCustodian_(g,r);
  assert_(core_(find_('Members',holder)),'Pickup custodian inactive.');
  assert_(custodyCapacity_(g,holder,p.start,p.end,all_('Reservations'),all_('Blackouts'),r.id)>=qty_(r),'Custodian stock conflicts with another booking.');
+ assert_(p.start!==r.start||p.end!==r.end,'Choose different reservation dates.');
+}
+function closeReschedule_(r,status='Closed'){if(r.rescheduleStatus==='Pending'){r.rescheduleStatus=status;r.rescheduleResolvedAt=now_();}}
+function applyPickupDates_(m,r,g,b,p,action){
  const previous=r.start+' – '+r.end;
  r.start=p.start;r.end=p.end;closeExtension_(r);
  for(const k of ['pickupAt','pickupCentre','pickupLocation','pickupNotes','pickupPlaceId','pickupPin','returnAt','returnCentre','returnLocation','returnHandoverNotes','returnPlaceId','returnPin'])r[k]='';
- write_('Reservations',r);log_(m,'Reschedule pickup',r.id,previous+' → '+r.start+' – '+r.end);
+ write_('Reservations',r);log_(m,action,r.id,previous+' → '+r.start+' – '+r.end);
  const message=g.product+' — new dates '+r.start+' to '+r.end+'. Arrange new pickup and return appointments.';
  notify_(b,'Pickup rescheduled',message);notifyPickupMember_(g,r,'Pickup rescheduled',message);return true;
 }
@@ -74,7 +82,7 @@ function reservation_(m,p){const r=find_('Reservations',p.id),g=find_('Inventory
   assert_(isBorrower&&uncollected_(r),'Only the borrower can request cancellation of an uncollected reservation.');
   assert_(cancellationDeadlinePassed_(r,s),'Use automatic cancellation before the deadline.');
   assert_(r.cancellationStatus!=='Pending','A cancellation request is already pending.');
-  r.cancellationStatus='Pending';r.cancellationRequestedAt=now_();r.cancellationResolvedAt='';r.cancellationNote=optionalText_(p.note,500);
+  closeReschedule_(r);r.cancellationStatus='Pending';r.cancellationRequestedAt=now_();r.cancellationResolvedAt='';r.cancellationNote=optionalText_(p.note,500);
   write_('Reservations',r);log_(m,p.action,r.id);notify_(find_('Members',g.ownerId),'Cancellation requested',g.product+' — the borrower requested cancellation. Review the reservation.');return true;
  }
  case 'Approve cancellation':
@@ -84,14 +92,37 @@ function reservation_(m,p){const r=find_('Reservations',p.id),g=find_('Inventory
   assert_(p.action==='Withdraw cancellation'?isBorrower:isOwner,'Only the borrower can withdraw; only the owner can decide.');
   const decision=p.action==='Approve cancellation'?'Approved':p.action==='Decline cancellation'?'Declined':'Withdrawn';
   resolveCancellation_(r,decision);
-  if(decision==='Approved'){r.status='Cancelled';r.cancelledAt=now_();closeExtension_(r);}
+  if(decision==='Approved'){r.status='Cancelled';r.cancelledAt=now_();closeExtension_(r);closeReschedule_(r);}
   write_('Reservations',r);log_(m,p.action,r.id);
   notify_(decision==='Withdrawn'?find_('Members',g.ownerId):b,'Cancellation '+decision.toLowerCase(),g.product+' — '+(decision==='Approved'?'reservation cancelled.':'reservation remains in effect.'));
   if(decision==='Approved'){notifyPickupMember_(g,r,'Reservation cancelled',g.product+' — pickup is no longer required.');if(r.transferFrom){const prev=find_('Reservations',r.transferFrom);notify_(find_('Members',prev.borrowerId),'Direct transfer cancelled',g.product+' — contact the owner to arrange return.');}}
   return true;
  }
  case 'Reschedule pickup':return reschedulePickup_(m,r,g,b,p,policy);
+ case 'Request reschedule':{
+  assert_(isBorrower&&r.status==='Approved'&&uncollected_(r)&&!r.transferFrom,'Only the borrower can request new dates for an approved, uncollected reservation without direct transfer.');
+  assert_(r.cancellationStatus!=='Pending'&&r.extensionStatus!=='Pending'&&r.rescheduleStatus!=='Pending','Resolve the existing request first.');
+  validatePickupDates_(r,g,b,p,policy);
+  r.rescheduleStart=p.start;r.rescheduleEnd=p.end;r.rescheduleStatus='Pending';r.rescheduleRequestedAt=now_();r.rescheduleResolvedAt='';
+  write_('Reservations',r);log_(m,p.action,r.id,p.start+' – '+p.end);
+  notify_(find_('Members',g.ownerId),'Reschedule requested',g.product+' — proposed dates '+p.start+' to '+p.end+'. Original reservation remains in effect until approved.');return true;
+ }
+ case 'Approve reschedule':
+ case 'Decline reschedule':
+ case 'Withdraw reschedule':{
+  assert_(r.status==='Approved'&&uncollected_(r)&&r.rescheduleStatus==='Pending','No pending reschedule request.');
+  assert_(p.action==='Withdraw reschedule'?isBorrower:isOwner,'Only the borrower can withdraw; only the owner can decide.');
+  const proposed={start:r.rescheduleStart,end:r.rescheduleEnd};
+  if(p.action==='Approve reschedule'){
+   assert_(!r.transferFrom&&r.cancellationStatus!=='Pending'&&r.extensionStatus!=='Pending','Resolve the existing request first.');
+   validatePickupDates_(r,g,b,proposed,policy);closeReschedule_(r,'Approved');return applyPickupDates_(m,r,g,b,proposed,p.action);
+  }
+  closeReschedule_(r,p.action==='Withdraw reschedule'?'Withdrawn':'Declined');
+  write_('Reservations',r);log_(m,p.action,r.id,proposed.start+' – '+proposed.end);
+  notify_(p.action==='Withdraw reschedule'?find_('Members',g.ownerId):b,'Reschedule '+r.rescheduleStatus.toLowerCase(),g.product+' — original reservation remains in effect.');return true;
+ }
  case 'Request extension':{
+  assert_(r.rescheduleStatus!=='Pending','Resolve the reschedule request first.');
   assert_(r.cancellationStatus!=='Pending','Resolve the cancellation request first.');
   assert_(isBorrower&&eligible_(b)&&blocking_(r),'Only the current borrower can request an extension.');
   assert_(r.extensionStatus!=='Pending','An extension request is already pending.');
@@ -156,12 +187,12 @@ function reservation_(m,p){const r=find_('Reservations',p.id),g=find_('Inventory
   checkoutCapacity_(g,r);
   assert_(CONDITIONS.includes(p.condition)&&!['Poor','Requires repair'].includes(p.condition),'Unsafe condition.');
   assert_(p.confirmAll===true,'Confirm the entire quantity is being checked out.');
-  r.status='Checked out';r.actualCheckout=now_();r.checkoutCondition=p.condition;r.checkoutComponents=requiredText_(p.components||'None listed',3000);r.checkoutNotes=optionalText_(p.notes);break;
+  closeReschedule_(r);r.status='Checked out';r.actualCheckout=now_();r.checkoutCondition=p.condition;r.checkoutComponents=requiredText_(p.components||'None listed',3000);r.checkoutNotes=optionalText_(p.notes);break;
  case 'Acknowledge':assert_(isBorrower&&activeLoan_(r)&&!r.borrowerAcknowledged,'Borrower acknowledgment unavailable.');r.borrowerAcknowledged=now_();break;
  case 'Return pending':assert_(isBorrower&&r.status==='Checked out','Only current borrower may mark return pending.');r.status='Return pending';notify_(find_('Members',returnCustodian_(g,r)),'Return pending',g.product+' return requested.');break;
  case 'Return':assert_(isReturn&&activeLoan_(r)&&r.returnCustodyState!=='Requested','Only the designated return member confirms return.');assert_(p.confirmAll===true,'Confirm the entire booked quantity has been returned.');closeLoan_(r,g,p);log_(m,p.action,r.id);return true;
  default:throw Error('Invalid reservation action.');
- }if(['Cancelled','Declined'].includes(r.status)){closeExtension_(r);resolveCancellation_(r,r.status==='Cancelled'?'Approved':'Closed');}write_('Reservations',r);if(['Checkout','Return pending'].includes(p.action))updateStockStatus_(g);log_(m,p.action,r.id);return true;
+ }if(['Cancelled','Declined'].includes(r.status)){closeExtension_(r);closeReschedule_(r);resolveCancellation_(r,r.status==='Cancelled'?'Approved':'Closed');}write_('Reservations',r);if(['Checkout','Return pending'].includes(p.action))updateStockStatus_(g);log_(m,p.action,r.id);return true;
 }
 function validPin_(v){if(!/^-?\d{1,3}(?:\.\d{1,7})?,-?\d{1,3}(?:\.\d{1,7})?$/.test(v))return false;const [lat,lng]=v.split(',').map(Number);return Math.abs(lat)<=90&&Math.abs(lng)<=180;}
 function validateExtension_(r,g,b,end,policy){
@@ -195,7 +226,7 @@ function closeLoan_(r,g,p,transfer=false){
   if(future.length&&capacityAvailable_(g,today,future[future.length-1],rs,all_('Blackouts'))<0)notify_(find_('Members',g.ownerId),'Stock shortage','Maintenance after return of '+g.product+' may affect confirmed reservations. Review dates and quantities.',r.id+':stock-shortage');
  }
 }
-function transfer_(m,p){const next=find_('Reservations',p.id),g=find_('Inventory',next.gearId);assert_(next.cancellationStatus!=='Pending','Resolve the cancellation request first.');if(p.action==='Authorize'){owner_(m,g);const prev=find_('Reservations',p.from);assert_(activeLoan_(prev)&&prev.gearId===g.id&&prev.borrowerId!==next.borrowerId&&next.status==='Approved','Transfer requires active and approved loans.');assert_(qty_(prev)===qty_(next),'Direct transfer requires matching entire booking quantities.');assert_(pickupCustodian_(g,prev)===pickupCustodian_(g,next)&&!['Requested','Accepted'].includes(prev.returnCustodyState),'Resolve alternate custody before authorizing direct transfer.');assert_(!all_('Reservations').some(x=>x.id!==next.id&&x.transferFrom===prev.id&&x.status==='Approved'),'Outgoing loan already has an approved transfer.');assert_(day_(next.start)>day_(prev.end),'Conflicting reservation.');const time=new Date(p.at);assert_(!isNaN(time)&&Utilities.formatDate(time,'America/Toronto','yyyy-MM-dd')===next.start,'Transfer date must equal pickup.');next.transferFrom=prev.id;next.transferLocation=requiredText_(p.location,300);next.transferAt=time.toISOString();next.transferReleased='';next.transferReceived='';notify_(find_('Members',prev.borrowerId),'Direct transfer','Owner authorized a direct handover.');notify_(find_('Members',next.borrowerId),'Direct transfer','Owner authorized a direct handover.');}
+function transfer_(m,p){const next=find_('Reservations',p.id),g=find_('Inventory',next.gearId);assert_(next.cancellationStatus!=='Pending','Resolve the cancellation request first.');if(p.action==='Authorize'){assert_(next.rescheduleStatus!=='Pending','Resolve the reschedule request first.');owner_(m,g);const prev=find_('Reservations',p.from);assert_(activeLoan_(prev)&&prev.gearId===g.id&&prev.borrowerId!==next.borrowerId&&next.status==='Approved','Transfer requires active and approved loans.');assert_(qty_(prev)===qty_(next),'Direct transfer requires matching entire booking quantities.');assert_(pickupCustodian_(g,prev)===pickupCustodian_(g,next)&&!['Requested','Accepted'].includes(prev.returnCustodyState),'Resolve alternate custody before authorizing direct transfer.');assert_(!all_('Reservations').some(x=>x.id!==next.id&&x.transferFrom===prev.id&&x.status==='Approved'),'Outgoing loan already has an approved transfer.');assert_(day_(next.start)>day_(prev.end),'Conflicting reservation.');const time=new Date(p.at);assert_(!isNaN(time)&&Utilities.formatDate(time,'America/Toronto','yyyy-MM-dd')===next.start,'Transfer date must equal pickup.');next.transferFrom=prev.id;next.transferLocation=requiredText_(p.location,300);next.transferAt=time.toISOString();next.transferReleased='';next.transferReceived='';notify_(find_('Members',prev.borrowerId),'Direct transfer','Owner authorized a direct handover.');notify_(find_('Members',next.borrowerId),'Direct transfer','Owner authorized a direct handover.');}
  else{assert_(next.transferFrom&&next.status==='Approved','No approved transfer.');const prev=find_('Reservations',next.transferFrom);assert_(activeLoan_(prev)&&prev.gearId===g.id&&qty_(prev)===qty_(next),'Original loan closed or transfer quantities differ.');if(p.action==='Release'){assert_(m.id===prev.borrowerId,'Only outgoing borrower confirms.');next.transferReleased=now_();}else if(p.action==='Receive'){assert_(m.id===next.borrowerId&&eligible_(m)&&next.transferReleased,'Outgoing borrower must confirm first.');assert_(day_(today_())===day_(next.start),'Transfer must occur on reservation date.');assert_(CONDITIONS.includes(p.condition),'Select condition.');assert_(p.confirmAll===true,'Confirm the entire transferred quantity.');const borrower=find_('Members',next.borrowerId),settings=settings_();checkCooldown_(g,borrower,next.start,next.end,all_('Reservations'),next.id,{cooldownDays:next.policyCooldown||settings.cooldownDays});next.transferReceived=now_();next.transferCondition=p.condition;next.transferComponents=requiredText_(p.components||'None listed',3000);next.transferNotes=optionalText_(p.notes);notify_(find_('Members',g.ownerId),'Transfer awaiting confirmation','Both borrowers confirmed transfer. Review condition and finalize.');}else if(p.action==='Finalize'){owner_(m,g);assert_(next.transferReleased&&next.transferReceived&&eligible_(find_('Members',next.borrowerId))&&!['Poor','Requires repair'].includes(next.transferCondition),'Transfer incomplete or condition unsafe.');closeLoan_(prev,g,{condition:next.transferCondition,components:next.transferComponents,notes:next.transferNotes,actualTransferAt:next.transferReceived},true);next.actualCheckout=next.transferReceived;next.checkoutCondition=next.transferCondition;next.checkoutComponents=next.transferComponents;next.checkoutNotes=next.transferNotes;next.status='Checked out';}else throw Error('Invalid transfer action.');}
  write_('Reservations',next);if(p.action==='Finalize')updateStockStatus_(g);log_(m,'Transfer '+p.action,next.id);
 }

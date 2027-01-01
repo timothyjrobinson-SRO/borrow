@@ -130,3 +130,26 @@ A missed pickup does not automatically cancel the reservation or create a strike
 The owner may reschedule ordinary uncollected pickups after agreeing dates with the
 borrower; validated dates replace the old ones and arrangements must be made again.
 Direct-transfer bookings require cancellation and a fresh reservation instead.
+
+
+### Schema 23 — borrower-requested rescheduling and map details (stage 1)
+
+1. Back up the live Sheet. Merge the backend PR.
+2. Replace complete files from main in the existing Apps Script project:
+   `Schema.gs`, `Code.gs`, `Reservations.gs`, `Api.gs`, `Web.gs`. Save.
+3. Run `runMigrationV23` in the Apps Script editor. It appends five blank columns
+   to Reservations; existing records and Planner links are unchanged. Proceed only
+   on SUCCESS: schema 23. Stop if a header or occupied target is reported.
+4. As the library owner deploy a new version via Manage deployments > pencil >
+   New version > Deploy. Keep URL and execute-as/access unchanged. Requests may
+   briefly fail between migration and deployment.
+5. Verify sign-in, existing reservations and Gear Shed integration, then publish
+   the separate website stage. Do not restore a schema-22 script after migration.
+   No Trip Planner files, keys or configuration need to change.
+
+Reschedule proposals do not reserve the new dates: the original booking remains
+active until its owner approves. Approval rechecks eligibility, availability and
+borrowing limits and clears the old appointments. Decline/withdraw leave the
+original booking unchanged. Direct transfers are excluded. Map details use the
+existing browser key with reservation-party authorization; Google-derived names
+and addresses are not written to the Sheet.

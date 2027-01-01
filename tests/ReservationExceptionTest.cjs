@@ -40,3 +40,26 @@ assert.equal(run("r().start"),'2027-07-03');assert.equal(run("r().pickupAt"),'')
 assert(!run("missedPickup_(r())"));assert.throws(()=>act('b','Request cancellation'),/automatic/);
 act('b','Cancel');assert.equal(run("r().status"),'Cancelled');
 console.log('PASS: missed dates and appointments, owner-only cancellation decisions, privacy, pending safeguards, conflict-checked rescheduling, retained identity and quantity, normal cancellation.');
+
+run("memory.Reservations[0]={...r(),status:'Approved',start:'2027-07-04',end:'2027-07-06',cancellationStatus:'',pickupAt:'2027-07-04T12:00:00Z',pickupLocation:'Original pickup'}");
+const proposed={start:'2027-07-08',end:'2027-07-10'};
+assert.throws(()=>act('o','Request reschedule',proposed),/borrower/);
+assert.throws(()=>act('b','Request reschedule',{start:'2027-06-30',end:'2027-07-10'}),/today/);
+act('b','Request reschedule',proposed);
+assert.equal(run("r().start"),'2027-07-04');assert.equal(run("r().pickupLocation"),'Original pickup');
+assert.equal(run("r().rescheduleStatus"),'Pending');
+assert.throws(()=>act('b','Request reschedule',proposed),/existing request/);
+assert.throws(()=>act('b','Approve reschedule'),/owner/);
+assert.throws(()=>act('b','Request extension',{end:'2027-07-07'}),/reschedule/);
+assert.equal(run("lendingOverview_(o,all_('Reservations'),all_('Inventory'),all_('Members'))[0].rescheduleStart"),undefined);
+run("memory.Reservations.push({id:'F',gearId:'G',borrowerId:'X',quantity:4,status:'Approved',start:'2027-07-08',end:'2027-07-10'})");
+assert.throws(()=>act('o','Approve reschedule'),/conflicts/);
+assert.equal(run("r().rescheduleStatus"),'Pending');assert.equal(run("r().start"),'2027-07-04');
+run("memory.Reservations.pop()");
+act('o','Decline reschedule');assert.equal(run("r().start"),'2027-07-04');
+act('b','Request reschedule',proposed);act('b','Withdraw reschedule');assert.equal(run("r().rescheduleStatus"),'Withdrawn');
+act('b','Request reschedule',proposed);act('o','Approve reschedule');
+assert.equal(run("r().start"),proposed.start);assert.equal(run("r().end"),proposed.end);assert.equal(run("r().pickupLocation"),'');assert.equal(run("r().rescheduleStatus"),'Approved');
+assert.equal(run("r().status"),'Approved');assert.equal(run("r().quantity"),2);assert.equal(run("g().plannerLink"),'profile/item');
+act('b','Request reschedule',{start:'2027-07-11',end:'2027-07-12'});act('b','Cancel');assert.equal(run("r().rescheduleStatus"),'Closed');
+console.log('PASS: borrower reschedule, original dates preserved, authorization, conflict recheck, decline, withdrawal, approval and closure on cancellation.');

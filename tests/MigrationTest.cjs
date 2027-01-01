@@ -14,7 +14,7 @@ class Sheet{
 const sheets={};const ss={getSheetByName:n=>sheets[n]||null};
 const ctx=vm.createContext({console,Date,Math,Number,Array,Object,String,Error,SpreadsheetApp:{openById:()=>ss,flush(){}},PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'id'})},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}});
 for(const f of ['Schema.gs','Code.gs'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
-const run=x=>vm.runInContext(x,ctx),schema=JSON.parse(run('JSON.stringify(schemaWithout_(mergeColumnSets_(mergeColumnSets_(mergeColumnSets_(V19_COLUMNS,V20_COLUMNS),V21_COLUMNS),V22_COLUMNS)))')),extra=JSON.parse(run('JSON.stringify(V18_COLUMNS)'));
+const run=x=>vm.runInContext(x,ctx),schema=JSON.parse(run('JSON.stringify(schemaWithout_(mergeColumnSets_(mergeColumnSets_(mergeColumnSets_(V19_COLUMNS,V20_COLUMNS),V21_COLUMNS),mergeColumnSets_(V22_COLUMNS,V23_COLUMNS))))')),extra=JSON.parse(run('JSON.stringify(V18_COLUMNS)'));
 
 const originals={};
 for(const [name,h] of Object.entries(schema)){
@@ -43,7 +43,11 @@ assert.equal(run('runMigrationV21()'),'SUCCESS: schema version 21');assert.equal
 const res=sheets.Reservations;res.insertColumnsAfter(res.cols,1);res.rows[5][res.cols-1]='unrelated';
 assert.throws(()=>run('runMigrationV22()'),/overwrite data/);assert.equal(run('schemaVersion_()'),21);res.rows[5][res.cols-1]='';
 res.formulas['6,'+res.cols]='=""';assert.throws(()=>run('runMigrationV22()'),/overwrite data/);delete res.formulas['6,'+res.cols];
-assert.equal(run('runMigrationV22()'),'SUCCESS: schema version 22');assert.equal(run("find_('Reservations','R').cancellationStatus"),'');
+assert.equal(run('runMigrationV22()'),'SUCCESS: schema version 22');
+res.insertColumnsAfter(res.cols,1);res.rows[5][res.cols-1]='unrelated';
+assert.throws(()=>run('runMigrationV23()'),/overwrite data/);assert.equal(run('schemaVersion_()'),22);res.rows[5][res.cols-1]='';
+res.formulas['6,'+res.cols]='=""';assert.throws(()=>run('runMigrationV23()'),/overwrite data/);delete res.formulas['6,'+res.cols];
+assert.equal(run('runMigrationV23()'),'SUCCESS: schema version 23');assert.equal(run("find_('Reservations','R').rescheduleStatus"),'');assert.equal(run("find_('Reservations','R').cancellationStatus"),'');
 assert.equal(run("find_('Inventory','G').plannerLink"),'');assert.equal(run("find_('Inventory','G').additionalCategories"),'');
 assert.equal(run("find_('Inventory','G').quantity"),6);
 assert.equal(run("find_('Inventory','G').photoId"),'PHOTO');
@@ -57,4 +61,4 @@ const initial=JSON.parse(before);
 for(const [name,rows] of Object.entries(initial))for(let i=0;i<rows.length;i++){if(name==='Settings'&&i===6)continue;assert.deepEqual(sheets[name].rows[i].slice(0,rows[i].length),rows[i],name+' row '+i);}
 run("write_('Reservations',{...find_('Reservations','R'),returnHandoverNotes:'New instructions',extensionEnd:'2027-01-06',extensionStatus:'Pending'})");run("write_('Inventory',{...find_('Inventory','G'),photoId2:'SECOND',photoId3:'THIRD'})");
 run("write_('Inventory',{...find_('Inventory','G'),plannerLink:'p1/i1'})");assert.equal(run("find_('Inventory','G').plannerLink"),'p1/i1');assert.equal(run("find_('Reservations','R').returnHandoverNotes"),'New instructions');assert.equal(run("find_('Reservations','R').extensionStatus"),'Pending');
-assert.equal(run("find_('Inventory','G').photoId2"),'SECOND');assert.equal(run("find_('Inventory','G').photoId3"),'THIRD');assert.equal(run('runMigrationV22()'),'SUCCESS: schema version 22');assert.equal(run('schemaVersion_()'),22);assert.equal(run("find_('Inventory','G').plannerLink"),'p1/i1');assert.equal(run("find_('Inventory','G').custodyJson"),'');run("write_('Inventory',{...find_('Inventory','G'),category:'Paddling',additionalCategories:'[\"Safety\"]'})");assert.equal(run('runMigrationV22()'),'SUCCESS: schema version 22');assert.equal(run("find_('Inventory','G').additionalCategories"),'[\"Safety\"]');console.log('PASS: append-only migration through schema 22; existing records, planner links, photos and categories preserved.');
+assert.equal(run("find_('Inventory','G').photoId2"),'SECOND');assert.equal(run("find_('Inventory','G').photoId3"),'THIRD');assert.equal(run('runMigrationV23()'),'SUCCESS: schema version 23');assert.equal(run('schemaVersion_()'),23);assert.equal(run("find_('Inventory','G').plannerLink"),'p1/i1');assert.equal(run("find_('Inventory','G').custodyJson"),'');run("write_('Inventory',{...find_('Inventory','G'),category:'Paddling',additionalCategories:'[\"Safety\"]'})");assert.equal(run('runMigrationV23()'),'SUCCESS: schema version 23');assert.equal(run("find_('Inventory','G').additionalCategories"),'[\"Safety\"]');console.log('PASS: append-only migration through schema 23; existing records, planner links, photos and categories preserved.');
