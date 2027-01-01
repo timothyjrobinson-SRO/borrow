@@ -97,7 +97,44 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  await p.evaluate(()=>window.postMessage({sroShed:'done',count:3},'*'));await p.waitForTimeout(200);assert(await sd.count(),'messages from anywhere but the planner are ignored');
  if(shots)await p.screenshot({path:shots+'/shed-window.png'});
  await sd.evaluate(d=>d.dispatchEvent(new Event('cancel',{cancelable:true})));await sd.waitFor({state:'detached'});assert(await p.locator('#drawer.on').count(),'the Add equipment panel stays open');
- await p.locator('#drawer [data-act="close"]').first().click();await p.goto(base);await p.getByRole('heading',{name:'My activity',exact:true}).waitFor();
+ // Create and edit a multi-category listing on the real phone UI, through the real server.
+ const gf=p.locator('#drawerForm'),extras=gf.locator('.gear-category-extra');
+ await gf.locator('[name=manufacturer]').fill('Acme');
+ await gf.locator('[name=product]').fill('Test throw bag');
+ await gf.locator('[name=category]').selectOption('Paddling');
+ await gf.locator('[name=access]').selectOption('Private');
+ await extras.getByLabel('Safety',{exact:true}).check();
+ await extras.getByLabel('Tools',{exact:true}).check();
+ assert(!await extras.getByLabel('Paddling',{exact:true}).isVisible(),'primary is not selectable twice');
+ assert(await extras.evaluate(el=>el.scrollWidth<=el.clientWidth),'category controls fit the phone');
+ await p.locator('#dFoot button[type=submit]').click();
+ await p.locator('#drawer').waitFor({state:'hidden'});
+ const created=ctx.memory.Inventory.find(g=>g.product==='Test throw bag');
+ assert(created,'listing saved');
+ assert.equal(created.category,'Paddling');
+ assert.deepEqual(JSON.parse(created.additionalCategories),['Safety','Tools']);
+ const listing=p.locator('.catalog article.card').filter({hasText:'Test throw bag'});
+ assert.equal(await listing.count(),1);
+ assert.deepEqual(await listing.locator('.gear-category-pill').allTextContents(),['Paddling','Safety','Tools']);
+ for(const category of ['Paddling','Safety','Tools']){
+  await p.locator('#filter [name=category]').selectOption(category);
+  await p.locator('#filter button[type=submit]').click();assert.equal(await listing.count(),1,'matches '+category+' exactly once');
+ }
+ await p.locator('#filter [name=category]').selectOption('Shelters');
+ await p.locator('#filter button[type=submit]').click();assert.equal(await listing.count(),0,'unselected category excludes listing');
+ await p.locator('#filter [name=category]').selectOption('Safety');
+ await p.locator('#filter button[type=submit]').click();await listing.locator('button[data-act=gear]').click();
+ await p.getByRole('button',{name:'Edit',exact:true}).click();
+ assert(await extras.getByLabel('Safety',{exact:true}).isChecked());assert(await extras.getByLabel('Tools',{exact:true}).isChecked());
+ await gf.locator('[name=category]').selectOption('Safety');
+ assert(!await extras.getByLabel('Safety',{exact:true}).isVisible(),'changing primary excludes duplicate');
+ await extras.getByLabel('Tools',{exact:true}).uncheck();await extras.getByLabel('Paddling',{exact:true}).check();
+ await p.locator('#dFoot button[type=submit]').click();await p.locator('#drawer').waitFor({state:'hidden'});
+ const edited=ctx.memory.Inventory.find(g=>g.id===created.id);
+ assert.equal(edited.category,'Safety');assert.deepEqual(JSON.parse(edited.additionalCategories),['Paddling']);
+ assert.deepEqual(await listing.locator('.gear-category-pill').allTextContents(),['Safety','Paddling']);
+ console.log('PASS: multi-category add, edit, primary changes, display, filtering and narrow phone layout.');
+ await p.goto(base);await p.getByRole('heading',{name:'My activity',exact:true}).waitFor();
  await p.locator('#homeTripForm input[name=start]').fill(''+new Date(Date.now()+2*86400000).toISOString().slice(0,10));await p.locator('#homeTripForm input[name=end]').fill(''+new Date(Date.now()+4*86400000).toISOString().slice(0,10));await p.locator('#homeTripForm button').click();assert(!await p.locator('#homeImpact').count(),'hero is only on the home page');await p.getByRole('button',{name:'Browse all gear',exact:true}).first().click();await p.getByText('Tent <b>').first().waitFor();await p.locator('img.gear-photo[src^="data:image"]').first().waitFor();if(shots)await p.screenshot({path:shots+'/catalogue.png'});
  // reload stays signed in, then offline
  await p.reload();await p.getByRole('heading',{name:'My activity',exact:true}).waitFor();
