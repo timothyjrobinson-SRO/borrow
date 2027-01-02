@@ -24,7 +24,9 @@ const report={inventory:{units:84},community:{activeMembers:26},totals:{loans:38
  assert.equal(requests[0][3].from,'');assert.equal(requests[0][3].to,'');
  pending.resolve(report);await new Promise(resolve=>setImmediate(resolve));
  for(const value of ['84','26','38','215'])assert(get('homeImpactContent').innerHTML.includes('>'+value+'</strong>'));
+ const initialHero=run('heroIndex');
  run("data.me.role='Guest';render();");
+ assert.equal(run('heroIndex'),initialHero,'rerender retains hero');
  assert.equal(get('homeSecondary').dataset.id,'My reservations');
  pending.reject(new Error('network error'));await new Promise(resolve=>setImmediate(resolve));
  assert(get('homeImpactContent').innerHTML.includes('temporarily unavailable'));
@@ -37,6 +39,7 @@ const report={inventory:{units:84},community:{activeMembers:26},totals:{loans:38
  assert(get('app').innerHTML.includes('class="sectabs"'),'dashboard keeps desktop tabs');
  assert(get('app').innerHTML.includes('class="mobile-nav"'),'dashboard keeps mobile tabs');
  assert(!get('app').innerHTML.includes('id="homeImpact"'));
+ run("view='Home';selectHomeHero(true)");assert.notEqual(run('heroIndex'),initialHero,'new home visit changes hero');
  assert(fs.readFileSync('sw.js','utf8').includes("'images/home-hero.webp'"));
  assert(fs.existsSync('images/home-hero.webp'));
  // Photo loads only after its handlers are installed; a failed custom photo uses the Google fallback.
