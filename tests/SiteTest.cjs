@@ -52,15 +52,16 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
   await p.locator('#homeImpact .home-impact-values').waitFor();
   assert.deepEqual(await p.locator('#homeImpact .home-impact-values strong').allTextContents(),['2','2','0','0'],'live public aggregates, not private gear');
   assert.equal(await p.locator('#homeSecondary').textContent(),core?'My equipment':'My reservations');
-  assert(await p.locator('.top').evaluate(el=>getComputedStyle(el).backgroundImage.includes('home-hero.webp')),'original hero asset is used');
+  assert(await p.locator('.top').evaluate(el=>/home-(hero|misty-lake|riverside-camp|sunset-camp|portage-gear|camp-kitchen|beach-camp)\.webp/.test(getComputedStyle(el).backgroundImage)),'one of the seven hero assets is used');
   assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'homepage has no sideways scroll');
   assert.equal(await p.locator('.sectabs,.mobile-nav').count(),0,'home has no navigation tabs');
   assert(await p.locator('#homeTripForm').evaluate(form=>{
    const [a,b]=[...form.querySelectorAll('label')];
    const boxes=[a,b].map(l=>({label:l.querySelector('span').getBoundingClientRect(),input:l.querySelector('input').getBoundingClientRect()}));
-   return boxes.every(({label,input})=>label.bottom+4<=input.top&&input.height>=48&&(innerWidth>760||input.height<=50)&&input.left>=0&&input.right<=innerWidth)
+   return boxes.every(({label,input})=>label.bottom+3<=input.top&&input.height>=48&&(innerWidth>760||input.height<=50)&&input.left>=0&&input.right<=innerWidth)
     &&(innerWidth<=330?boxes[0].input.bottom<boxes[1].label.top:boxes[0].input.right<boxes[1].input.left);
   }),'date fields have clear labels and separate boxes on phone and desktop');
+  if(await p.evaluate(()=>innerWidth<=760))assert(await p.locator('#homeTripForm').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight),'all date controls visible without scrolling on phone');
   await p.getByLabel('Account menu').click();await p.getByRole('button',{name:'Sign out'}).waitFor();await p.keyboard.press('Escape');
   assert(!await p.locator('#homeAccount').evaluate(el=>el.open),'Escape closes the account menu');
  };
@@ -169,10 +170,10 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  await p.evaluate(()=>document.querySelector('[data-act=logout]').click());await p.getByText('Sign in with Google').waitFor();
  assert.deepEqual(await p.evaluate(async()=>[localStorage.getItem('sro-gear:session'),localStorage.getItem('sro-gear:copy'),await caches.has('gear-photos')]),[null,null,false]);
  console.log('PASS: phone sign-in, install steps, photos, stays signed in, opens offline with the saved copy, blocks changes offline, recovers, and sign-out clears the device.');
- // computer, small window, guest account; board in a second tab
+ // computer, same tab, guest account; board in a second tab
  who='guest';const desk=await make({viewport:{width:1280,height:800}}),d=await desk.newPage();watch(d);await d.goto(base+'?feedback=0');
- const [w]=await Promise.all([desk.waitForEvent('page'),d.getByText('Sign in with Google').click()]);await w.locator('#ok').click();await w.getByText('Continue',{exact:true}).click();
- await d.getByRole('heading',{name:'My activity',exact:true}).waitFor();await checkVersion(d);await checkHome(d,false);await d.getByRole('button',{name:'My profile',exact:true}).click();await d.locator('#appearanceMode').selectOption('dark');assert.equal(await d.locator('html').getAttribute('data-mode'),'dark');await d.locator('#appearanceMode').selectOption('auto');await d.getByRole('tab',{name:'Home',exact:true}).click();await d.waitForTimeout(500);assert(w.isClosed(),'the sign-in window closes itself');
+ await d.getByText('Sign in with Google').click();await d.locator('#ok').click();await d.getByText('Continue',{exact:true}).click();assert.equal(desk.pages().length,1,'desktop sign-in stays in the same tab');
+ await d.getByRole('heading',{name:'My activity',exact:true}).waitFor();await checkVersion(d);await checkHome(d,false);await d.getByRole('button',{name:'My profile',exact:true}).click();await d.locator('#appearanceMode').selectOption('dark');assert.equal(await d.locator('html').getAttribute('data-mode'),'dark');await d.locator('#appearanceMode').selectOption('auto');await d.locator('.sectabs').getByRole('button',{name:'Home',exact:true}).click();await d.waitForTimeout(500);
  if(shots)await d.screenshot({path:shots+'/desktop.png'});
  assert(!(await d.content()).includes('Secret stove'),'guest cannot see private gear');
  const bugs=await desk.newPage();watch(bugs);await bugs.goto(base+'?feedback=1');await bugs.getByText('restricted to active core members',{exact:false}).waitFor();
@@ -180,6 +181,6 @@ console.log('PASS: only listed calls, sessions required, sign-in codes work once
  for(const k in cache)delete cache[k];await d.reload();await d.getByText('Sign-in expired').first().waitFor();await d.getByText('Sign in with Google').waitFor();
  // Chrome-style install offer
  await d.evaluate(()=>{const e=new Event('beforeinstallprompt');e.prompt=async()=>{window.asked=1};dispatchEvent(e);});await d.getByText('Install the app').click();assert.equal(await d.evaluate(()=>window.asked),1);
- console.log('PASS: computer sign-in window closes itself, guests see no private gear or board, second tab is already signed in, expired sessions ask again, browser install offer.');
+ console.log('PASS: computer same-tab sign-in works, guests see no private gear or board, second tab is already signed in, expired sessions ask again, browser install offer.');
  }finally{await browser.close();srv.close();srv.closeAllConnections();}
 })().catch(e=>{console.error(e);process.exit(1)});

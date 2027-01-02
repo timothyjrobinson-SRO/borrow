@@ -47,7 +47,13 @@ async function rpc(name, ...args) {
 // Signing out deletes it. It is read-only: changes always need a connection.
 let savedAt = 0; // when the copy on screen was saved, or 0 when the screen is live
 const PHOTO_CACHE = 'gear-photos';
-const photoKey = (id, slot) => new URL('saved-photo/' + encodeURIComponent(id) + '/' + slot, INITIAL.url).href;
+const photoKey = (id, slot, member, version) => new URL('saved-photo/' + [member,id,slot,version].map(encodeURIComponent).join('/'), INITIAL.url).href;
+const photoRequests = new Map();
+function photoRevision(id,slot){return data?.gear?.find(g=>g.id===id)?.photoVersions?.[slot]||'';}
+function photoContext(id,slot){
+ const member=data?.me?.id||'',version=photoRevision(id,slot),token=session;
+ return {member,version,token,key:photoKey(id,slot,member,version||'legacy'),current:()=>session===token&&data?.me?.id===member&&data.gear.some(g=>g.id===id&&(g.photoSlots||[0]).includes(slot))&&photoRevision(id,slot)===version};
+}
 const savedCopy = {
   get() {
     try {
@@ -56,27 +62,38 @@ const savedCopy = {
     } catch (_) { return null; }
   },
   set(data) {
-    const old = this.get();
-    if (old && old.data.me.id !== data.me.id) this.clearPhotos();
     if (!store.set('copy', JSON.stringify({ version: 1, at: Date.now(), data }))) store.remove('copy');
   },
-  async clearPhotos() { try { await caches.delete(PHOTO_CACHE); } catch (_) { /* no cache */ } },
+  async prunePhotos(snapshot) {
+    const keys=new Set(snapshot.gear.flatMap(g=>(g.photoSlots||(g.photo?[0]:[])).map(i=>photoKey(g.id,i,snapshot.me.id,g.photoVersions?.[i]||'legacy'))));
+    try {const c=await caches.open(PHOTO_CACHE);await Promise.all((await c.keys()).filter(r=>!keys.has(r.url)).map(r=>c.delete(r)));}catch(_){}
+  },
+  async clearPhotos() { photoRequests.clear();try { await caches.delete(PHOTO_CACHE); } catch (_) { /* no cache */ } },
   async clear() { store.remove('copy'); await this.clearPhotos(); }
 };
-/** A gear photo as a data URL: from the script when online, or the saved one when not. */
+/** Reuse only a versioned photo currently visible to this member. Older backends
+ * have no version token, so they always fetch online and use their cache offline. */
 async function gearPhoto(id, slot) {
-  const key = photoKey(id, slot);
-  try {
-    const p = await rpc('photo', session, id, slot);
+  const ctx=photoContext(id,slot);
+  if(!ctx.current())return '';
+  const pending=ctx.token+'|'+ctx.key;
+  if(photoRequests.has(pending))return photoRequests.get(pending);
+  const task=(async()=>{
+    if(ctx.version||!navigator.onLine){
+      try{const c=await caches.open(PHOTO_CACHE),hit=await c.match(ctx.key);if(hit&&ctx.current())return await hit.text();}catch(_){}
+    }
+    if(!ctx.current())return '';
     try {
-      const c = await caches.open(PHOTO_CACHE);
-      if (p) await c.put(key, new Response(p)); else await c.delete(key);
-    } catch (_) { /* storage is full or off */ }
-    return p;
-  } catch (e) {
-    if (!e.offline) throw e;
-    const hit = await caches.match(key).catch(() => null);
-    if (hit) return hit.text();
-    throw e;
-  }
+      const p=await rpc('photo',ctx.token,id,slot);
+      if(!ctx.current())return '';
+      try {const c=await caches.open(PHOTO_CACHE);if(ctx.current()){if(p){await c.put(ctx.key,new Response(p));if(!ctx.current())await c.delete(ctx.key);}else await c.delete(ctx.key);}}catch(_){}
+      return ctx.current()?p:'';
+    } catch(e){
+      if(!e.offline||!ctx.current())throw e;
+      try{const c=await caches.open(PHOTO_CACHE),hit=await c.match(ctx.key);if(hit&&ctx.current())return await hit.text();}catch(_){}
+      throw e;
+    }
+  })();
+  photoRequests.set(pending,task);
+  try{return await task;}finally{if(photoRequests.get(pending)===task)photoRequests.delete(pending);}
 }

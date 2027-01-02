@@ -306,7 +306,7 @@ body:has(#app:not([hidden]) #homeImpact) .top{
  grid-template-rows:auto 1fr;align-items:start;gap:16px;
  min-height:clamp(480px,76vh,740px);padding:24px max(96px,calc((100% - 1260px)/2)) 80px max(24px,calc((100% - 1260px)/2));
  color:#fff;border:0;backdrop-filter:none;
- background:linear-gradient(180deg,rgba(5,9,32,.60),transparent 22%),linear-gradient(90deg,rgba(5,9,32,.88),rgba(5,9,32,.64) 35%,rgba(5,9,32,.19) 64%,rgba(5,9,32,.05) 100%),linear-gradient(0deg,rgba(5,9,32,.30),transparent 24%),url("../images/home-hero.webp") 65% 60%/cover no-repeat;
+ background:linear-gradient(180deg,rgba(5,9,32,.60),transparent 22%),linear-gradient(90deg,rgba(5,9,32,.88),rgba(5,9,32,.64) 35%,rgba(5,9,32,.19) 64%,rgba(5,9,32,.05) 100%),linear-gradient(0deg,rgba(5,9,32,.30),transparent 24%),var(--home-image,url("../images/home-hero.webp")) var(--home-position,65% 60%)/cover no-repeat;
  background-color:var(--navy);
 }
 body:has(#app:not([hidden]) #homeImpact) .top .brand{align-self:center;padding:0;gap:12px}
@@ -342,7 +342,7 @@ body:has(#app:not([hidden]) #homeImpact) .home-hero-wave{display:block;position:
 .home-impact>.btn{color:var(--pink-dark);min-height:44px}
 .home-dashboard-title{font-size:24px;font-weight:600;margin-top:20px}
 @media(max-width:760px){
- body:has(#app:not([hidden]) #homeImpact) .top{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr;min-height:clamp(430px,62svh,570px);padding:16px 16px 48px;gap:12px;background-position:center,center,center,73% 58%}
+ body:has(#app:not([hidden]) #homeImpact) .top{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr;min-height:clamp(430px,62svh,570px);padding:16px 16px 48px;gap:12px;background-position:center,center,center,var(--home-position-mobile,73% 58%)}
  body:has(#app:not([hidden]) #homeImpact) .top .brand{padding-right:72px}
  body:has(#app:not([hidden]) #homeImpact) .top .brand img{width:40px;height:40px}
  body:has(#app:not([hidden]) #homeImpact) .top .actions{justify-content:flex-end;min-width:0}
@@ -448,7 +448,7 @@ body:has(#app:not([hidden]) #homeImpact) .profile-avatar,body:has(#app:not([hidd
 }
 :root[data-mode="dark"] .top{background:rgba(27,29,39,.94)}
 :root[data-mode="dark"] body:has(#app:not([hidden]) #homeImpact) .top{
- background:linear-gradient(180deg,rgba(5,9,32,.60),transparent 22%),linear-gradient(90deg,rgba(5,9,32,.88),rgba(5,9,32,.64) 35%,rgba(5,9,32,.19) 64%,rgba(5,9,32,.05) 100%),linear-gradient(0deg,rgba(5,9,32,.30),transparent 24%),url("../images/home-hero.webp") 65% 60%/cover no-repeat;
+ background:linear-gradient(180deg,rgba(5,9,32,.60),transparent 22%),linear-gradient(90deg,rgba(5,9,32,.88),rgba(5,9,32,.64) 35%,rgba(5,9,32,.19) 64%,rgba(5,9,32,.05) 100%),linear-gradient(0deg,rgba(5,9,32,.30),transparent 24%),var(--home-image,url("../images/home-hero.webp")) var(--home-position,65% 60%)/cover no-repeat;
  background-color:var(--navy);
 }
 :root[data-mode="dark"] :is(.btn,.stat,.card,.panel,.day,.drawer,.credit-pop,.mobile-nav,.mobile-tab,.fb-choice button,.fb-dialog,.fb-dhead,.fb-dfoot,.fb-float,.fb-sent,.home-account-menu,.profile-avatar,.home-account summary,.shed-dialog){
@@ -573,3 +573,50 @@ body:has(#app:not([hidden]) #homeImpact) .profile-avatar,body:has(#app:not([hidd
  .dfoot{padding-left:16px;padding-right:16px}
  .dfoot .btn{min-height:44px}
 }
+
+/* v1.19: date-first borrowing, compact home, and consistent form controls. */
+.home-dates{margin:0 auto 12px;max-width:100%;padding:16px;scroll-margin-top:12px}
+.home-dates h2{margin:0 0 12px;font-size:20px}
+.home-dates .home-trip-form{margin:0;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,240px);gap:12px}
+.home-dates .home-trip-form label.f>span{color:var(--muted);background:none}
+.home-dates .home-trip-form label.f:focus-within>span{color:var(--pink-ink)}
+.home-dates .home-trip-form label.f>input[type=date],.home-dates .home-trip-form .btn{min-height:48px;height:48px;padding:8px 12px}
+:root[data-mode="dark"] .home-dates .home-trip-form label.f>span{color:var(--muted)}
+:root[data-mode="dark"] .home-dates .home-trip-form label.f:focus-within>span{color:var(--pink-ink)}
+.toolbar label.f>input,.toolbar label.f>select,.toolbar .btn{min-height:48px;height:48px;box-sizing:border-box}
+.toolbar label.f>input,.toolbar label.f>select{padding-block:10px}
+.toolbar{align-items:flex-end}
+.photo-editor .gear-photo-frame,.drawer .gear-photo-frame{max-height:280px}
+.gear-photo-frame{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:10px;background:var(--panel);margin-bottom:10px}
+.gear-photo-frame .gear-photo{position:absolute;inset:0;width:100%;height:100%;margin:0}
+.photo-wait.sro-loader{padding:0}
+.photo-wait.sro-loader svg{width:min(100px,65%);height:auto}
+.photo-failed{display:grid;place-items:center;gap:8px;font-size:12px;color:var(--muted);padding:8px;text-align:center}
+.group-nav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.group-active{border-color:var(--pink);color:var(--pink-ink);background:var(--pink-soft)}
+.category-admin-list{display:grid;margin-top:12px}
+.category-admin-row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}
+.category-admin-row p{margin:5px 0 0}
+@media(max-width:760px){
+ body:has(#app:not([hidden]) #homeImpact) .top{min-height:0;gap:6px;padding:12px 16px 34px;background-position:center,center,center,var(--home-position-mobile,73% 58%)}
+ :root[data-mode="dark"] body:has(#app:not([hidden]) #homeImpact) .top{background-position:center,center,center,var(--home-position-mobile,73% 58%)}
+ body:has(#app:not([hidden]) #homeImpact) .top .actions{gap:6px}
+ body:has(#app:not([hidden]) #homeImpact) .home-hero-copy{padding:6px 0 12px}
+ .home-hero-copy h1{font-size:clamp(32px,9vw,46px);line-height:1.06}
+ .home-hero-sub{margin:8px 0 12px;font-size:14px;line-height:1.4}
+ .home-hero-actions{gap:6px}
+ .home-hero-actions .btn{padding:8px 12px;min-height:44px;font-size:13px}
+ .home-dates{padding:10px 12px;margin-bottom:12px}
+ .home-dates h2{font-size:16px;margin-bottom:8px}
+ .home-dates .home-trip-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .home-dates .home-trip-form label.f>span{font-size:12px}
+ .home-dates .home-trip-form label.f>input[type=date]{font-size:16px;padding-inline:6px}
+ .toolbar label.f>input,.toolbar label.f>select{font-size:16px}
+ .group-nav{gap:6px}
+ .group-nav .btn{min-height:44px}
+}
+@media(max-width:330px){.home-dates .home-trip-form{grid-template-columns:1fr}}
+
+.mobile-menu-group{display:grid;gap:4px;padding:6px 0;border-bottom:1px solid var(--line)}
+.mobile-menu-group strong{font-size:12px;color:var(--muted);padding-inline:8px}
+.mobile-more-menu{max-height:65svh;overflow-y:auto}

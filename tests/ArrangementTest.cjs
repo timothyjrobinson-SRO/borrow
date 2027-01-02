@@ -21,6 +21,11 @@ assert.throws(()=>act({...payload,pickupLocation:'https://google.com.evil.test/m
 assert.throws(()=>act(payload,'borrower'),/Only an authorized handover participant/);
 assert.throws(()=>act({id:'r',action:'Arrange',pickupAt:'2027-07-11T17:00:00Z',pickupCentre:'Cambridge',pickupLocation:'Park'}),/must match/);
 act({...payload,pickupTime:'18:15'});assert.equal(run('record.pickupAt'),'2027-07-10T22:15:00.000Z');
+// The booking date already satisfied advance notice. A morning handover
+// on that approved date may be less than 24 hours after request creation.
+run("record.createdAt='2027-07-09T23:00:00Z'");
+act({...payload,pickupTime:'08:00'});assert.equal(run('record.pickupAt'),'2027-07-10T12:00:00.000Z');
+act({...payload,pickupTime:'18:15'});
 run("record.status='Checked out'");
 assert.throws(()=>act(payload),/Pickup already completed/);
 act({id:'r',action:'Arrange',returnTime:'11:00',returnCentre:'Hamilton',returnLocation:'https://www.google.ca/maps/place/Test'});

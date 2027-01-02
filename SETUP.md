@@ -153,3 +153,43 @@ borrowing limits and clears the old appointments. Decline/withdraw leave the
 original booking unchanged. Direct transfers are excluded. Map details use the
 existing browser key with reservation-party authorization; Google-derived names
 and addresses are not written to the Sheet.
+
+### v1.19.0 — homepage, lending usability, categories and photo performance
+
+**Two-stage release. The database remains schema 23. Do not run a migration.**
+
+- [ ] Back up the library Sheet and note the current working Apps Script deployment version.
+- [ ] Review and merge the stage 1 backend PR.
+- [ ] In the existing SRO Gear Library Apps Script project, replace the entire
+  contents of `Api.gs`, `Inventory.gs`, and `Reservations.gs` from main, one file at a time.
+- [ ] Save. Deploy > Manage deployments > pencil > New version > Deploy, as Bill.
+  Keep the established URL, execution identity and access settings. No new scopes.
+- [ ] Sign in and check a listing photo, reservations, and a linked Gear Shed item.
+- [ ] Review stage 2 (including the proposed six-section desktop navigation).
+  Ensure stage 1 is deployed and the stage 2 diff no longer includes unexpected
+  backend changes. Merge stage 2 only when satisfied.
+- [ ] Wait for GitHub Pages to publish, then close/reopen the site/app and confirm v1.19.0.
+- [ ] On a 390 × 844 phone, check pickup/return and Find available gear without scrolling,
+  then test date filtering, dashboard and equipment links. Check dark/light on phone
+  and desktop. Return to Home twice: the photo should change, not rotate while reading.
+- [ ] On desktop, sign out and sign in again: Google authentication should stay in the same tab.
+- [ ] With a test equipment listing, check the image waves appear while loading and existing
+  photos do not refetch when adding another item. Replace one image, verify only that
+  slot updates, and check the linked image still synchronizes with Trip Planner.
+- [ ] Check category creation, colour reuse, ordering, renaming and merging on **test**
+  categories. A linked primary category must not be renamed or removed until the
+  Planner category mapping is coordinated. No gear should be deleted.
+- [ ] Verify a core member without an exchange point is directed to their profile
+  before opening the listing form; saving an exchange point resumes the listing.
+- [ ] Confirm reservation actions appear without More options, and an approved pickup
+  can be arranged for a time on the reserved date even if less than 24 hours after
+  the original request was submitted. New requests still require date-based advance notice.
+- [ ] Check Apps Script Executions and the next reminder run. Mark B-2, B-3, B-5,
+  B-6, B-7, B-8, B-9, B-11 and I-1 resolved only after live verification.
+
+The new website still works with the previous backend for ordinary browsing, but
+advanced category management and versioned photo caching require stage 1. No
+Trip Planner code or settings are changed. For rollback, revert the website PR
+first; then use Manage deployments to restore the previous script version if
+necessary (no schema change). Category changes already made are data changes:
+restoring code does not undo them. Review the backup before restoring any data.

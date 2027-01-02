@@ -1,0 +1,37 @@
+/* Category admin and versioned photo cache regression checks, using only stand-ins. */
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),crypto=require('crypto');
+process.chdir(require('path').join(__dirname,'..'));
+const ctx=vm.createContext({console,Date,Utilities:{DigestAlgorithm:{SHA_256:1},computeDigest:(_,v)=>crypto.createHash('sha256').update(v).digest(),base64EncodeWebSafe:b=>Buffer.from(b).toString('base64url')}});
+for(const f of ['Schema','Code','Auth','Inventory','Api'])vm.runInContext(fs.readFileSync('apps-script/'+f+'.gs','utf8'),ctx);
+const run=x=>vm.runInContext(x,ctx);
+run(`var memory={Categories:CATEGORY_DEFAULTS.map(x=>({...x})),Settings:[],Inventory:[{id:'1',category:'Safety',additionalCategories:'["Tools","Paddling"]'},{id:'2',category:'Paddling',plannerLink:'linked',additionalCategories:'["Safety"]'}]},m={id:'admin'};
+all_=n=>(memory[n]||[]).map(x=>({...x}));write_=(n,o)=>{const k=SCHEMA[n][0],a=memory[n],i=a.findIndex(x=>x[k]===o[k]);if(i<0)a.push({...o});else a[i]={...o};return o;};log_=()=>{};
+tab_=n=>({getLastRow:()=>memory[n].length+5,getRange:()=>({getValues:()=>memory[n].map(x=>[x.name])}),deleteRow:i=>memory[n].splice(i-6,1)});`);
+assert(run("manageCategory_(m,{original:'',name:'Winter',palette:0,operation:'save'})"));
+assert(run("all_('Categories').some(c=>c.name==='Winter')"));
+assert.throws(()=>run("manageCategory_(m,{original:'',name:'Winter',palette:0,operation:'save'})"),/already exists/);
+assert.throws(()=>run("manageCategory_(m,{original:'Paddling',name:'Boats',palette:1,operation:'save'})"),/Trip Planner/);
+assert.throws(()=>run("manageCategory_(m,{original:'Safety',operation:'delete'})"),/replacement/);
+assert(run("manageCategory_(m,{original:'Safety',target:'Tools',operation:'merge'})"));
+assert.equal(run("memory.Inventory[0].category"),'Tools');
+assert.equal(run("memory.Inventory[1].category"),'Paddling');
+assert.equal(run("memory.Inventory[1].additionalCategories"),'["Tools"]');
+assert(run("manageCategory_(m,{operation:'reorder',order:orderedCategories_(null).map(c=>c.name).reverse()})"));
+assert.equal(run("orderedCategories_(null)[0].name"),'Winter');
+assert(run("photoVersions_({id:'1',photoId:'file-secret'})[0]!==photoVersions_({id:'1',photoId:'new-file'})[0]"));
+assert(!run("photoVersions_({id:'1',photoId:'file-secret'})[0]").includes('file-secret'));
+(async()=>{
+ const cache=new Map(),storage=new Map();let calls=0,finish;
+ const browser=vm.createContext({console,Date,URL,URLSearchParams,Response,navigator:{onLine:true},location:{origin:'https://test.local',pathname:'/',search:'',hash:''},history:{replaceState(){}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},caches:{delete:async()=>cache.clear(),open:async()=>({keys:async()=>[...cache.keys()].map(url=>({url})),match:async k=>cache.get(k)?.clone(),put:async(k,v)=>cache.set(k,v),delete:async k=>cache.delete(k.url||k)})}});
+ vm.runInContext(fs.readFileSync('js/connection.js','utf8'),browser);
+ const b=x=>vm.runInContext(x,browser);
+ browser.fakeRPC=async()=>{calls++;return 'data:image/webp;base64,AAAA';};
+ b("let session='S1',data={me:{id:'A'},gear:[{id:'G',photoSlots:[0],photoVersions:['v1']}]};rpc=fakeRPC;");
+ await b('Promise.all([gearPhoto("G",0),gearPhoto("G",0)])');assert.equal(calls,1);
+ await b('gearPhoto("G",0)');assert.equal(calls,1,'unchanged photo reused');
+ b("data.gear[0].photoVersions=['v2']");await b('savedCopy.prunePhotos(data)');await b('gearPhoto("G",0)');assert.equal(calls,2);assert.equal(cache.size,1);
+ b("data.me.id='B';session='S2'");await b('savedCopy.prunePhotos(data)');await b('gearPhoto("G",0)');assert.equal(calls,3,'new member fetches, not reuses');
+ browser.slowRPC=()=>new Promise(r=>finish=r);b("rpc=slowRPC;data.gear[0].photoVersions=['v3']");
+ const late=b('gearPhoto("G",0)');await new Promise(r=>setImmediate(r));b("session='';data=null");await b('savedCopy.clear()');finish('secret');assert.equal(await late,'');assert.equal(cache.size,0);
+ console.log('PASS: category add, reuse palette, duplicate rejection, linked guard, merge/reassignment, reorder, opaque versions, cache deduplication, refresh, member isolation and late logout response.');
+})().catch(e=>{console.error(e);process.exitCode=1;});
