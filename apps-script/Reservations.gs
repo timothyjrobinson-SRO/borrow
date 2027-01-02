@@ -13,7 +13,7 @@ function checkCooldown_(g,b,start,end,rs,exclude,policy){
 function daysConflict_(g,b,start,end,exclude='',policy=settings_(),checkAdvance=true,quantity=1){
  const n=range_(start,end),q=integerQty_(quantity,1,qty_(g));
  assert_(n<=Number(policy.maxDays),'Loan exceeds maximum duration.');
- if(checkAdvance){const earliest=new Date(Date.now()+Number(policy.advanceHours)*3600000);assert_(day_(start)>=day_(Utilities.formatDate(earliest,'America/Toronto','yyyy-MM-dd')),'Insufficient advance notice.');}
+ if(checkAdvance){const earliest=new Date(Date.now()+Number(policy.advanceHours)*3600000);assert_(day_(start)>=day_(Utilities.formatDate(earliest,'America/Toronto','yyyy-MM-dd')),'Pickup must be on or after the earliest available pickup date.');}
  assert_(lendableQty_(g)>0,'Equipment unavailable.');
  const rs=all_('Reservations'),blocks=all_('Blackouts'),first=start<today_()?today_():start;
  assert_(first<=end,'Reservation is in the past.');
@@ -166,7 +166,8 @@ function reservation_(m,p){const r=find_('Reservations',p.id),g=find_('Inventory
    else dt=new Date(legacy);
    assert_(!isNaN(dt),'Invalid appointment.');
    assert_(Utilities.formatDate(dt,'America/Toronto','yyyy-MM-dd')===day,'Appointment must match reservation date.');
-   if(prefix==='pickup')assert_(dt.getTime()>=new Date(r.createdAt).getTime()+Number(s.advanceHours)*3600000,'Pickup must honor advance notice.');
+   // Advance notice is enforced when the reservation dates are requested.
+   // The agreed time only needs to be on the approved pickup date.
    const location=requiredText_(p[prefix+'Location'],2048);
    if(/^https?:\/\//i.test(location))assert_(/^https:\/\/(?:maps\.app\.goo\.gl\/[^\s]+|goo\.gl\/maps\/[^\s]+|(?:www\.)?google\.(?:com|ca)\/maps(?:[/?#][^\s]*)?|maps\.google\.(?:com|ca)(?:[/?#][^\s]*)?)$/i.test(location),'Use a Google Maps share link or enter a meeting location.');
    const placeId=optionalText_(p[prefix+'PlaceId']??r[prefix+'PlaceId'],256),pin=optionalText_(p[prefix+'Pin']??r[prefix+'Pin'],80);

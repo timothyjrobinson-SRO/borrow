@@ -46,6 +46,7 @@ function updateStockStatus_(g,rs=all_('Reservations')){
  g.status=stockStatus_(g,rs.filter(r=>r.gearId===g.id));write_('Inventory',g);
 }
 const PHOTO_FIELDS_=['photoId','photoId2','photoId3'];
+function photoVersions_(g){return PHOTO_FIELDS_.map((k,i)=>g[k]?hash_(g.id+'|'+i+'|'+g[k]):'');}
 function photoSlots_(g){return PHOTO_FIELDS_.map((k,i)=>g[k]?i:null).filter(i=>i!==null);}
 function securePhoto_(m,id,slot=0){const g=find_('Inventory',id);assert_(visible_(m,g),'Not permitted.');assert_(Number.isInteger(slot)&&slot>=0&&slot<3,'Invalid photo slot.');const file=g[PHOTO_FIELDS_[slot]];if(!file)return '';try{const f=DriveApp.getFileById(file),blob=f.getBlob();return 'data:'+blob.getContentType()+';base64,'+Utilities.base64Encode(blob.getBytes());}catch(e){return '';}}
 function photo(session,id,slot=0){assertSchema_();return securePhoto_(member_(session),id,slot);}
